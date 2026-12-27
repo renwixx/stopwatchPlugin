@@ -14,6 +14,8 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFactory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -38,16 +40,20 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -310,6 +316,113 @@ class StopwatchPluginTest {
 		verify(target, never()).getWorld();
 	}
 
+	@Test
+	void reloadCallback_recipeChangedToDisabled_removesRecipeWithoutReAdding() {
+		// Given
+		YamlConfiguration yaml = new YamlConfiguration();
+		StopwatchPlugin plugin = createPluginSpy(yaml, pluginCommand);
+		doAnswer(inv -> {
+			yaml.set("recipe.enabled", false);
+			return null;
+		}).when(plugin).reloadConfig();
+		ItemFactory itemFactory = mockItemFactory();
+		CommandSender admin = mock(CommandSender.class);
+		when(admin.hasPermission("stopwatch.admin")).thenReturn(true);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getItemFactory).thenReturn(itemFactory);
+			bukkit.when(() -> Bukkit.getRecipe(any(NamespacedKey.class))).thenReturn(null);
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> List.of());
+
+			plugin.onEnable();
+			ArgumentCaptor<CommandExecutor> executorCaptor = ArgumentCaptor.forClass(CommandExecutor.class);
+			verify(pluginCommand).setExecutor(executorCaptor.capture());
+
+			// When
+			executorCaptor.getValue().onCommand(admin, mock(Command.class), "stopwatch", new String[] { "reload" });
+
+			// Then: addRecipe called only once (onEnable), removed on reload, not re-added.
+			bukkit.verify(() -> Bukkit.removeRecipe(NamespacedKey.fromString("stopwatch:stopwatch_recipe")));
+			bukkit.verify(() -> Bukkit.addRecipe(any(ShapedRecipe.class)), times(1));
+		}
+	}
+
+	@Test
+	@SuppressWarnings("deprecation")
+	void giveCallback_assignsUniqueUuidToGivenStopwatch() {
+		// Given
+		YamlConfiguration yaml = new YamlConfiguration();
+		StopwatchPlugin plugin = createPluginSpy(yaml, pluginCommand);
+
+		ItemFactory itemFactory = mock(ItemFactory.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		lenient().when(itemFactory.getItemMeta(any(Material.class))).thenReturn(meta);
+		lenient().when(itemFactory.isApplicable(any(ItemMeta.class), any(Material.class))).thenReturn(true);
+		lenient().when(itemFactory.asMetaFor(any(ItemMeta.class), any(Material.class))).thenReturn(meta);
+		lenient().when(itemFactory.updateMaterial(any(ItemMeta.class), any(Material.class))).thenAnswer(inv -> inv.getArgument(1));
+		lenient().when(meta.clone()).thenReturn(meta);
+		lenient().when(meta.getPersistentDataContainer()).thenReturn(pdc);
+
+		Player target = mock(Player.class);
+		PlayerInventory targetInventory = mock(PlayerInventory.class);
+		when(target.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(target.getInventory()).thenReturn(targetInventory);
+		when(targetInventory.addItem(any(ItemStack.class))).thenReturn(new HashMap<>());
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getItemFactory).thenReturn(itemFactory);
+			bukkit.when(() -> Bukkit.getRecipe(any(NamespacedKey.class))).thenReturn(null);
+
+			plugin.onEnable();
+			ArgumentCaptor<CommandExecutor> executorCaptor = ArgumentCaptor.forClass(CommandExecutor.class);
+			verify(pluginCommand).setExecutor(executorCaptor.capture());
+
+			// When
+			executorCaptor.getValue().onCommand(target, mock(Command.class), "stopwatch", new String[] { "give" });
+		}
+
+		// Then
+		ArgumentCaptor<String> uuidCaptor = ArgumentCaptor.forClass(String.class);
+		verify(pdc).set(
+			eq(NamespacedKey.fromString("stopwatch:stopwatch_unique_id")),
+			eq(PersistentDataType.STRING),
+			uuidCaptor.capture()
+		);
+		assertThat(UUID.fromString(uuidCaptor.getValue())).isNotNull();
+	}
+
+	@Test
+	void menuCallback_commandMenu_opensStopwatchMenuForPlayer() {
+		// Given
+		YamlConfiguration yaml = new YamlConfiguration();
+		StopwatchPlugin plugin = createPluginSpy(yaml, pluginCommand);
+		ItemFactory itemFactory = mockItemFactory();
+		Player player = mock(Player.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		Inventory menuInventory = mock(Inventory.class);
+		when(player.hasPermission("stopwatch.use")).thenReturn(true);
+		when(player.getPersistentDataContainer()).thenReturn(pdc);
+		when(menuInventory.getSize()).thenReturn(StopwatchMenu.MENU_SIZE);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getItemFactory).thenReturn(itemFactory);
+			bukkit.when(() -> Bukkit.getRecipe(any(NamespacedKey.class))).thenReturn(null);
+			bukkit.when(() -> Bukkit.createInventory(any(InventoryHolder.class), anyInt(), any(Component.class)))
+				.thenReturn(menuInventory);
+
+			plugin.onEnable();
+			ArgumentCaptor<CommandExecutor> executorCaptor = ArgumentCaptor.forClass(CommandExecutor.class);
+			verify(pluginCommand).setExecutor(executorCaptor.capture());
+
+			// When
+			executorCaptor.getValue().onCommand(player, mock(Command.class), "stopwatch", new String[] { "menu" });
+		}
+
+		// Then
+		verify(player).openInventory(menuInventory);
+	}
+
 	private StopwatchPlugin createPluginSpy(YamlConfiguration config, PluginCommand command) {
 		StopwatchPlugin plugin = mock(StopwatchPlugin.class, withSettings().defaultAnswer(CALLS_REAL_METHODS));
 		doReturn("stopwatch").when(plugin).getName();
@@ -332,13 +445,13 @@ class StopwatchPluginTest {
 		ItemFactory itemFactory = mock(ItemFactory.class);
 		ItemMeta meta = mock(ItemMeta.class);
 		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
-		org.mockito.Mockito.lenient().when(itemFactory.getItemMeta(any(Material.class))).thenReturn(meta);
-		org.mockito.Mockito.lenient().when(itemFactory.isApplicable(any(ItemMeta.class), any(Material.class))).thenReturn(true);
-		org.mockito.Mockito.lenient().when(itemFactory.asMetaFor(any(ItemMeta.class), any(Material.class))).thenReturn(meta);
-		org.mockito.Mockito.lenient().when(itemFactory.updateMaterial(any(ItemMeta.class), any(Material.class))).thenAnswer(inv -> inv.getArgument(1));
-		org.mockito.Mockito.lenient().when(meta.clone()).thenReturn(meta);
-		org.mockito.Mockito.lenient().when(meta.getPersistentDataContainer()).thenReturn(pdc);
-		org.mockito.Mockito.lenient().doNothing().when(pdc).set(any(NamespacedKey.class), eq(PersistentDataType.STRING), anyString());
+		lenient().when(itemFactory.getItemMeta(any(Material.class))).thenReturn(meta);
+		lenient().when(itemFactory.isApplicable(any(ItemMeta.class), any(Material.class))).thenReturn(true);
+		lenient().when(itemFactory.asMetaFor(any(ItemMeta.class), any(Material.class))).thenReturn(meta);
+		lenient().when(itemFactory.updateMaterial(any(ItemMeta.class), any(Material.class))).thenAnswer(inv -> inv.getArgument(1));
+		lenient().when(meta.clone()).thenReturn(meta);
+		lenient().when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		lenient().doNothing().when(pdc).set(any(NamespacedKey.class), eq(PersistentDataType.STRING), anyString());
 
 		return itemFactory;
 	}

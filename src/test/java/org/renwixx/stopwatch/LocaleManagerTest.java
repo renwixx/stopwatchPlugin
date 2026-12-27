@@ -27,9 +27,11 @@ import java.util.Set;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -318,6 +320,142 @@ class LocaleManagerTest {
 
 		// Then
 		assertThat(actual).isEqualTo("§a§lHello &zWorld §x§f§0 trailing &");
+	}
+
+	@Test
+	void reload_builtInLangFileIsDirectory_fallsBackToJarDefaultsWithoutThrowing() throws IOException {
+		// Given
+		Files.createDirectories(tempDir.resolve("lang").resolve("en.yml"));
+		writeLangFile("ru", "command:\n  reload: \"ru\"\n");
+		writeLangFile("uk", "command:\n  reload: \"uk\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		when(plugin.getResource("lang/en.yml"))
+			.thenAnswer(inv -> streamOf("command:\n  reload: \"FromJar\"\n"));
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
+
+		// When
+		String actual = localeManager.getString("command.reload");
+
+		// Then
+		assertThat(actual).isEqualTo("FromJar");
+	}
+
+	@Test
+	void reload_hasResourceThrowsIoExceptionOnClose_skipsSaveResourceAndContinues() {
+		// Given
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		when(plugin.getResource(anyString())).thenReturn(null);
+		InputStream throwingOnClose = new InputStream() {
+			@Override
+			public int read() {
+				return -1;
+			}
+
+			@Override
+			public void close() throws IOException {
+				throw new IOException("close failure");
+			}
+		};
+		when(plugin.getResource("lang/en.yml")).thenReturn(throwingOnClose, (InputStream) null);
+
+		// When
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
+
+		// Then
+		verify(plugin, never()).saveResource(anyString(), anyBoolean());
+		assertThat(localeManager.getString("command.reload"))
+			.isEqualTo("§cMissing translation for key: command.reload");
+	}
+
+	@Test
+	void getString_englishClientMissingKeyWithNonEnglishDefault_checksDefaultThenReturnsMissing() throws IOException {
+		// Given
+		writeLangFile("en", "command:\n  reload: \"en\"\n");
+		writeLangFile("ru", "command:\n  reload: \"ru\"\n");
+		writeLangFile("uk", "command:\n  reload: \"uk\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "ru"));
+		Player enPlayer = mockPlayerWithLocale(Locale.ENGLISH);
+
+		// When
+		String actual = localeManager.getString(enPlayer, "command.absent");
+
+		// Then
+		assertThat(actual).isEqualTo("§cMissing translation for key: command.absent");
+	}
+
+	@Test
+	void resolveLocale_bothRegionalAndLanguageFilesExist_prefersRegionalOverLanguage() throws IOException {
+		// Given
+		writeBuiltInLangs("command:\n  reload: \"BuiltIn\"\n");
+		writeLangFile("pt", "command:\n  reload: \"PT Generic\"\n");
+		writeLangFile("pt_br", "command:\n  reload: \"PT Brazil\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		Player brPlayer = mockPlayerWithLocale(new Locale("pt", "BR"));
+		Player ptPlayer = mockPlayerWithLocale(new Locale("pt", "PT"));
+
+		// When
+		String actualBr = localeManager.getString(brPlayer, "command.reload");
+		String actualPt = localeManager.getString(ptPlayer, "command.reload");
+
+		// Then
+		assertThat(actualBr).isEqualTo("PT Brazil");
+		assertThat(actualPt).isEqualTo("PT Generic");
+	}
+
+	@Test
+	void reload_diskOverridesKeyWhileMissingKeyUsesJarDefault() throws IOException {
+		// Given
+		writeLangFile("en", "command:\n  reload: \"Custom Disk\"\n");
+		writeLangFile("ru", "command:\n  reload: \"ru\"\n");
+		writeLangFile("uk", "command:\n  reload: \"uk\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		when(plugin.getResource("lang/en.yml"))
+			.thenAnswer(inv -> streamOf("command:\n  reload: \"Jar Reload\"\n  usage: \"Jar Usage\"\n"));
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
+
+		// When
+		String actualOverridden = localeManager.getString("command.reload");
+		String actualDefaulted = localeManager.getString("command.usage");
+
+		// Then
+		assertThat(actualOverridden).isEqualTo("Custom Disk");
+		assertThat(actualDefaulted).isEqualTo("Jar Usage");
+	}
+
+	@Test
+	void reload_nonYmlFilesIgnoredAndUppercaseYmlExtensionLoaded() throws IOException {
+		// Given
+		writeBuiltInLangs("command:\n  reload: \"Default\"\n");
+		Path langDir = tempDir.resolve("lang");
+		Files.writeString(langDir.resolve("notes.txt"), "command:\n  reload: \"Ignored\"\n", StandardCharsets.UTF_8);
+		Files.writeString(langDir.resolve("DE.YML"), "command:\n  reload: \"Deutsch\"\n", StandardCharsets.UTF_8);
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		Player dePlayer = mockPlayerWithLocale(Locale.GERMANY);
+
+		// When
+		String actual = localeManager.getString(dePlayer, "command.reload");
+
+		// Then
+		assertThat(actual).isEqualTo("Deutsch");
+	}
+
+	@Test
+	void getComponent_defaultLocaleWithoutPlaceholders_returnsTranslatedComponent() throws IOException {
+		// Given
+		writeLangFile("en", "lore:\n  name: \"&bStopwatch\"\n");
+		writeLangFile("ru", "lore:\n  name: \"&bСекундомер\"\n");
+		writeLangFile("uk", "lore:\n  name: \"&bСекундомір\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "ru"));
+
+		// When
+		Component actual = localeManager.getComponent("lore.name");
+
+		// Then
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actual)).isEqualTo("§bСекундомер");
 	}
 
 	@Test

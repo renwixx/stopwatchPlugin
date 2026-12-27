@@ -80,6 +80,13 @@ class PlayerPreferencesTest {
 	}
 
 	@Test
+	void isTickSoundEnabled_unexpectedStoredByte_returnsFalse() {
+		when(pdc.get(SOUND_ENABLED, PersistentDataType.BYTE)).thenReturn((byte) 2);
+
+		assertThat(preferences.isTickSoundEnabled(player, defaults)).isFalse();
+	}
+
+	@Test
 	void toggleTickSound_defaultEnabled_persistsZeroAndReturnsFalse() {
 		when(pdc.get(SOUND_ENABLED, PersistentDataType.BYTE)).thenReturn(null);
 
@@ -118,6 +125,24 @@ class PlayerPreferencesTest {
 
 		when(pdc.get(SOUND_VOLUME, PersistentDataType.FLOAT)).thenReturn(Float.POSITIVE_INFINITY);
 		assertThat(preferences.getTickSoundVolume(player, defaults)).isEqualTo(0.25f);
+
+		when(pdc.get(SOUND_VOLUME, PersistentDataType.FLOAT)).thenReturn(Float.NEGATIVE_INFINITY);
+		assertThat(preferences.getTickSoundVolume(player, defaults)).isEqualTo(0.25f);
+	}
+
+	@Test
+	void cycleTickSoundVolume_intermediateAndToleranceValues_advancesToNextStrictStep() {
+		when(pdc.get(SOUND_VOLUME, PersistentDataType.FLOAT)).thenReturn(0.30f);
+		assertThat(preferences.cycleTickSoundVolume(player, defaults)).isEqualTo(0.50f);
+		verify(pdc).set(SOUND_VOLUME, PersistentDataType.FLOAT, 0.50f);
+
+		// Within 0.001f tolerance of 0.25f -> skips 0.25f and advances to 0.50f
+		when(pdc.get(SOUND_VOLUME, PersistentDataType.FLOAT)).thenReturn(0.2495f);
+		assertThat(preferences.cycleTickSoundVolume(player, defaults)).isEqualTo(0.50f);
+
+		when(pdc.get(SOUND_VOLUME, PersistentDataType.FLOAT)).thenReturn(0.75f);
+		assertThat(preferences.cycleTickSoundVolume(player, defaults)).isEqualTo(1.00f);
+		verify(pdc).set(SOUND_VOLUME, PersistentDataType.FLOAT, 1.00f);
 	}
 
 	@Test
@@ -148,6 +173,13 @@ class PlayerPreferencesTest {
 		assertThat(preferences.isActionBarEnabled(player, defaults)).isTrue();
 
 		when(pdc.get(ACTIONBAR_ENABLED, PersistentDataType.BYTE)).thenReturn((byte) 0);
+		assertThat(preferences.isActionBarEnabled(player, defaults)).isFalse();
+	}
+
+	@Test
+	void isActionBarEnabled_unexpectedStoredByte_returnsFalse() {
+		when(pdc.get(ACTIONBAR_ENABLED, PersistentDataType.BYTE)).thenReturn((byte) -1);
+
 		assertThat(preferences.isActionBarEnabled(player, defaults)).isFalse();
 	}
 
@@ -189,6 +221,44 @@ class PlayerPreferencesTest {
 		when(pdc.get(ACTIONBAR_FORMAT, PersistentDataType.STRING)).thenReturn("TICKS");
 		assertThat(preferences.cycleActionBarFormat(player, defaults)).isEqualTo(PluginConfig.TimeFormat.FULL);
 		verify(pdc).set(ACTIONBAR_FORMAT, PersistentDataType.STRING, "FULL");
+	}
+
+	@Test
+	void getActionBarFormat_validStoredString_returnsParsedFormat() {
+		when(pdc.get(ACTIONBAR_FORMAT, PersistentDataType.STRING)).thenReturn("seconds");
+
+		PluginConfig.TimeFormat actual = preferences.getActionBarFormat(player, defaults);
+
+		assertThat(actual).isEqualTo(PluginConfig.TimeFormat.SECONDS);
+	}
+
+	@Test
+	void cycleActionBarFormat_noStoredValue_cyclesFromConfiguredDefault() {
+		when(pdc.get(ACTIONBAR_FORMAT, PersistentDataType.STRING)).thenReturn(null);
+
+		PluginConfig.TimeFormat actual = preferences.cycleActionBarFormat(player, defaults);
+
+		assertThat(actual).isEqualTo(PluginConfig.TimeFormat.COMPACT);
+		verify(pdc).set(ACTIONBAR_FORMAT, PersistentDataType.STRING, "COMPACT");
+	}
+
+	@Test
+	void getActionBarColor_validStoredString_returnsParsedColor() {
+		when(pdc.get(ACTIONBAR_COLOR, PersistentDataType.STRING)).thenReturn("gold");
+
+		PluginConfig.ActionBarColor actual = preferences.getActionBarColor(player, defaults);
+
+		assertThat(actual).isEqualTo(PluginConfig.ActionBarColor.GOLD);
+	}
+
+	@Test
+	void cycleActionBarColor_noStoredValue_cyclesFromConfiguredDefault() {
+		when(pdc.get(ACTIONBAR_COLOR, PersistentDataType.STRING)).thenReturn(null);
+
+		PluginConfig.ActionBarColor actual = preferences.cycleActionBarColor(player, defaults);
+
+		assertThat(actual).isEqualTo(PluginConfig.ActionBarColor.AQUA);
+		verify(pdc).set(ACTIONBAR_COLOR, PersistentDataType.STRING, "AQUA");
 	}
 
 	@Test

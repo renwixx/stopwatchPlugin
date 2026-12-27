@@ -2,6 +2,7 @@ package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,9 +15,16 @@ import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PluginConfigTest {
@@ -350,6 +358,120 @@ class PluginConfigTest {
 		assertThat(PluginConfig.ActionBarColor.GREEN.icon()).isEqualTo(Material.LIME_WOOL);
 		assertThat(PluginConfig.ActionBarColor.GOLD.textColor()).isEqualTo(NamedTextColor.GOLD);
 		assertThat(PluginConfig.ActionBarColor.GOLD.icon()).isEqualTo(Material.ORANGE_WOOL);
+	}
+
+	@Test
+	void load_mockedNullStringsAndNullListEntry_fallsBackToDefaultsCleanly() {
+		// Given: mocked FileConfiguration returning null for string lookups and a list containing null.
+		FileConfiguration config = mock(FileConfiguration.class);
+		when(config.isConfigurationSection("locale")).thenReturn(true);
+		when(config.getString("locale.mode", "auto")).thenReturn(null);
+		when(config.getString("locale.default", "en")).thenReturn(null);
+		when(config.isList("blocks.start")).thenReturn(true);
+		when(config.getStringList("blocks.start")).thenReturn(Arrays.asList(null, "GOLD_BLOCK"));
+		when(config.isList("blocks.finish")).thenReturn(false);
+		when(config.isString("blocks.finish")).thenReturn(false);
+		when(config.getInt(anyString(), anyInt())).thenAnswer(inv -> inv.getArgument(1));
+		when(config.getBoolean(anyString(), anyBoolean())).thenAnswer(inv -> inv.getArgument(1));
+		when(config.getDouble(anyString(), anyDouble())).thenAnswer(inv -> inv.getArgument(1));
+		when(config.getLong(anyString(), anyLong())).thenAnswer(inv -> inv.getArgument(1));
+		when(config.getString("resource-pack-manager", "minecraft")).thenReturn(null);
+		when(config.getString("actionbar.format", "FULL")).thenReturn("FULL");
+		when(config.getString("actionbar.color", "GREEN")).thenReturn("GREEN");
+
+		// When
+		PluginConfig actual = PluginConfig.load(config, logger);
+
+		// Then
+		assertThat(actual.localeMode()).isEqualTo(PluginConfig.LocaleMode.AUTO);
+		assertThat(actual.defaultLocale()).isEqualTo("en");
+		assertThat(actual.startBlocks()).containsExactly(Material.GOLD_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.EMERALD_BLOCK);
+		assertThat(actual.rpManager()).isEqualTo("minecraft");
+		verifyNoInteractions(logger);
+	}
+
+	@Test
+	void load_nonSectionNonStringLocaleAndNonListNonStringBlocks_fallsBackToDefaults() {
+		YamlConfiguration yaml = new YamlConfiguration();
+		yaml.set("locale", 42);
+		yaml.set("blocks.start", 123);
+		yaml.set("blocks.finish", true);
+
+		PluginConfig actual = PluginConfig.load(yaml, logger);
+
+		assertThat(actual.localeMode()).isEqualTo(PluginConfig.LocaleMode.AUTO);
+		assertThat(actual.defaultLocale()).isEqualTo("en");
+		assertThat(actual.startBlocks()).containsExactly(Material.DIAMOND_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.EMERALD_BLOCK);
+		verifyNoInteractions(logger);
+	}
+
+	@Test
+	void load_airVariantsNamespacedMaterialsAndDuplicates_filtersAirAndDeduplicates() {
+		YamlConfiguration yaml = new YamlConfiguration();
+		yaml.set("blocks.start", List.of("CAVE_AIR", "VOID_AIR", "minecraft:gold_block", "GOLD_BLOCK"));
+
+		PluginConfig actual = PluginConfig.load(yaml, logger);
+
+		assertThat(actual.startBlocks()).containsExactly(Material.GOLD_BLOCK);
+		verify(logger).warning(contains("Invalid block 'CAVE_AIR'"));
+		verify(logger).warning(contains("Invalid block 'VOID_AIR'"));
+	}
+
+	@Test
+	void load_negativeInfinityAndExactBoundaryNumericValues_handlesBoundsCorrectly() {
+		YamlConfiguration negInfYaml = new YamlConfiguration();
+		negInfYaml.set("sound.tick-volume", Double.NEGATIVE_INFINITY);
+		PluginConfig negInfConfig = PluginConfig.load(negInfYaml, logger);
+
+		YamlConfiguration exactBoundsYaml = new YamlConfiguration();
+		exactBoundsYaml.set("blocks.depth", 0);
+		exactBoundsYaml.set("update-frequency-ticks", 1);
+		exactBoundsYaml.set("message-distance", 0);
+		exactBoundsYaml.set("sound.tick-volume", 0.0);
+		exactBoundsYaml.set("sound.tick-interval-ticks", 1L);
+		PluginConfig exactMinConfig = PluginConfig.load(exactBoundsYaml, null);
+
+		YamlConfiguration exactMaxVolumeYaml = new YamlConfiguration();
+		exactMaxVolumeYaml.set("sound.tick-volume", 1.0);
+		PluginConfig exactMaxConfig = PluginConfig.load(exactMaxVolumeYaml, null);
+
+		assertThat(negInfConfig.defaultTickSoundVolume()).isEqualTo(0.25f);
+		verify(logger).warning(contains("Invalid sound.tick-volume '-Infinity'"));
+		assertThat(exactMinConfig.blockDepth()).isEqualTo(0);
+		assertThat(exactMinConfig.updateFrequency()).isEqualTo(1);
+		assertThat(exactMinConfig.messageRadius()).isEqualTo(0);
+		assertThat(exactMinConfig.defaultTickSoundVolume()).isEqualTo(0.0f);
+		assertThat(exactMinConfig.tickSoundIntervalTicks()).isEqualTo(1L);
+		assertThat(exactMaxConfig.defaultTickSoundVolume()).isEqualTo(1.0f);
+	}
+
+	@Test
+	void timeFormat_compactOneHourBoundaryAndMaxIntTicks_formatsWithoutOverflow() {
+		// 71,999 ticks = 59m 59s 950ms; 72,000 ticks = 1h 0m 0s 0ms
+		assertThat(PluginConfig.TimeFormat.COMPACT.format(71_999)).isEqualTo("59:59.950");
+		assertThat(PluginConfig.TimeFormat.COMPACT.format(72_000)).isEqualTo("01:00:00.000");
+		assertThat(PluginConfig.TimeFormat.FULL.format(74_469)).isEqualTo("01:02:03.450");
+		// Integer.MAX_VALUE * 50ms = 107,374,182,350ms = 29826h 09m 42s 350ms
+		assertThat(PluginConfig.TimeFormat.FULL.format(Integer.MAX_VALUE)).isEqualTo("29826:09:42.350");
+		assertThat(PluginConfig.TimeFormat.TICKS.format(Integer.MAX_VALUE)).isEqualTo(Integer.MAX_VALUE + "t");
+	}
+
+	@Test
+	void actionBarColor_allValues_haveExpectedTextColorAndIcon() {
+		assertThat(PluginConfig.ActionBarColor.GREEN.textColor()).isEqualTo(NamedTextColor.GREEN);
+		assertThat(PluginConfig.ActionBarColor.GREEN.icon()).isEqualTo(Material.LIME_WOOL);
+		assertThat(PluginConfig.ActionBarColor.AQUA.textColor()).isEqualTo(NamedTextColor.AQUA);
+		assertThat(PluginConfig.ActionBarColor.AQUA.icon()).isEqualTo(Material.LIGHT_BLUE_WOOL);
+		assertThat(PluginConfig.ActionBarColor.YELLOW.textColor()).isEqualTo(NamedTextColor.YELLOW);
+		assertThat(PluginConfig.ActionBarColor.YELLOW.icon()).isEqualTo(Material.YELLOW_WOOL);
+		assertThat(PluginConfig.ActionBarColor.GOLD.textColor()).isEqualTo(NamedTextColor.GOLD);
+		assertThat(PluginConfig.ActionBarColor.GOLD.icon()).isEqualTo(Material.ORANGE_WOOL);
+		assertThat(PluginConfig.ActionBarColor.WHITE.textColor()).isEqualTo(NamedTextColor.WHITE);
+		assertThat(PluginConfig.ActionBarColor.WHITE.icon()).isEqualTo(Material.WHITE_WOOL);
+		assertThat(PluginConfig.ActionBarColor.RED.textColor()).isEqualTo(NamedTextColor.RED);
+		assertThat(PluginConfig.ActionBarColor.RED.icon()).isEqualTo(Material.RED_WOOL);
 	}
 
 	@Test

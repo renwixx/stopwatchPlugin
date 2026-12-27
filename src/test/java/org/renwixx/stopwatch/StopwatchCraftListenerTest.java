@@ -3,6 +3,7 @@ package org.renwixx.stopwatch;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -28,9 +29,10 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -322,13 +324,135 @@ class StopwatchCraftListenerTest {
 	}
 
 	@Test
-	void onCraftItem_shiftClickExactMatrixDepletion_clearsEmptyMatrixSlots() {
-		// Given: matrix has exactly 2 of each, inventory has 3 empty slots -> crafts 2 and nulls slots.
+	void onCraftItem_nullRecipe_doesNothing() {
+		// Given
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(null);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
+		verify(stopwatchItem, never()).isStopwatch(any());
+		verify(event, never()).setCancelled(true);
+	}
+
+	@Test
+	void onCraftItem_nonStopwatchRecipe_doesNothing() {
+		// Given
+		ItemStack result = mock(ItemStack.class);
+		Recipe recipe = mock(Recipe.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(false);
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchItem, never()).assignUniqueId(any());
+	}
+
+	@Test
+	void onCraftItem_shiftClickByNonPlayerHumanEntity_allowsVanillaCraft() {
+		// Given
+		HumanEntity nonPlayer = mock(HumanEntity.class);
+		ItemStack result = mock(ItemStack.class);
+		Recipe recipe = mock(Recipe.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+		when(nonPlayer.hasPermission("stopwatch.craft")).thenReturn(true);
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getWhoClicked()).thenReturn(nonPlayer);
+		when(event.isShiftClick()).thenReturn(true);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchItem, never()).assignUniqueId(any());
+	}
+
+	@Test
+	void onCraftItem_shiftClickEmptyOrAirOnlyMatrix_allowsVanillaCraft() {
+		// Given
+		ItemStack result = mock(ItemStack.class);
+		ItemStack airSlot = mockStack(Material.AIR, 1);
+		Recipe recipe = mock(Recipe.class);
+		CraftingInventory craftingInventory = mock(CraftingInventory.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+		when(player.hasPermission("stopwatch.craft")).thenReturn(true);
+		when(craftingInventory.getMatrix()).thenReturn(new ItemStack[] { null, airSlot });
+
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getWhoClicked()).thenReturn(player);
+		when(event.isShiftClick()).thenReturn(true);
+		when(event.getInventory()).thenReturn(craftingInventory);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchItem, never()).assignUniqueId(any());
+	}
+
+	@Test
+	void onCraftItem_shiftClickWithAirSlotsInMatrixAndStorage_treatsAirAsEmptyAndSkipsInConsume() {
+		// Given
 		ItemStack result = mock(ItemStack.class);
 		ItemStack nextResult = mock(ItemStack.class);
 		ItemStack copy1 = mock(ItemStack.class);
 		ItemStack copy2 = mock(ItemStack.class);
 		when(result.clone()).thenReturn(nextResult, copy1, copy2);
+
+		ItemStack airMatrixSlot = mockStack(Material.AIR, 1);
+		ItemStack gold = mockStack(Material.GOLD_INGOT, 4);
+		ItemStack[] matrix = new ItemStack[] { airMatrixSlot, gold, null };
+
+		ItemStack airStorageSlot = mockStack(Material.AIR, 1);
+		ItemStack occupiedSlot = mockStack(Material.STONE, 1);
+
+		Recipe recipe = mock(Recipe.class);
+		CraftingInventory craftingInventory = mock(CraftingInventory.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+		when(player.hasPermission("stopwatch.craft")).thenReturn(true);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getStorageContents()).thenReturn(new ItemStack[] { airStorageSlot, occupiedSlot, null });
+		when(craftingInventory.getMatrix()).thenReturn(matrix);
+
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getWhoClicked()).thenReturn(player);
+		when(event.isShiftClick()).thenReturn(true);
+		when(event.getInventory()).thenReturn(craftingInventory);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
+		verify(event).setCancelled(true);
+		verify(airMatrixSlot, never()).setAmount(anyInt());
+		verify(gold).setAmount(2);
+		verify(craftingInventory).setResult(nextResult);
+		verify(playerInventory).addItem(copy1);
+		verify(playerInventory).addItem(copy2);
+	}
+
+	@Test
+	void onCraftItem_shiftClickExactMatrixDepletion_clearsEmptyMatrixSlots() {
+		// Given: matrix has exactly 2 of each, inventory has 3 empty slots -> crafts 2 and clears result.
+		ItemStack result = mock(ItemStack.class);
+		ItemStack copy1 = mock(ItemStack.class);
+		ItemStack copy2 = mock(ItemStack.class);
+		when(result.clone()).thenReturn(copy1, copy2);
 
 		ItemStack gold = mockStack(Material.GOLD_INGOT, 2);
 		ItemStack[] matrix = new ItemStack[] { gold };
@@ -356,7 +480,51 @@ class StopwatchCraftListenerTest {
 		verify(craftingInventory).setMatrix(matrixCaptor.capture());
 		assertThat(matrixCaptor.getValue()[0]).isNull();
 		verify(craftingInventory).setResult(null);
-		verify(stopwatchItem, times(2)).assignUniqueId(any());
+		verify(stopwatchItem).assignUniqueId(copy1);
+		verify(stopwatchItem).assignUniqueId(copy2);
+		verify(playerInventory).addItem(copy1);
+		verify(playerInventory).addItem(copy2);
+	}
+
+	@Test
+	void onCraftItem_shiftClickUnevenMatrixDepletion_leavesResultOnIncompleteGrid() {
+		// NOTE: current behavior may be a bug — countMaxCrafts skips null depleted slots,
+		// so when one ingredient runs out while another remains, setResult(nextResult) still places a stopwatch.
+		// Given
+		ItemStack result = mock(ItemStack.class);
+		ItemStack nextResult = mock(ItemStack.class);
+		ItemStack copy1 = mock(ItemStack.class);
+		ItemStack copy2 = mock(ItemStack.class);
+		when(result.clone()).thenReturn(nextResult, copy1, copy2);
+
+		ItemStack quartz = mockStack(Material.QUARTZ, 5);
+		ItemStack redstone = mockStack(Material.REDSTONE, 2);
+		ItemStack[] matrix = new ItemStack[] { quartz, redstone };
+
+		Recipe recipe = mock(Recipe.class);
+		CraftingInventory craftingInventory = mock(CraftingInventory.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+		when(player.hasPermission("stopwatch.craft")).thenReturn(true);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getStorageContents()).thenReturn(new ItemStack[] { null, null, null });
+		when(craftingInventory.getMatrix()).thenReturn(matrix);
+
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getWhoClicked()).thenReturn(player);
+		when(event.isShiftClick()).thenReturn(true);
+		when(event.getInventory()).thenReturn(craftingInventory);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
+		assertThat(matrix[1]).isNull();
+		verify(quartz).setAmount(3);
+		verify(craftingInventory).setResult(nextResult);
+		verify(playerInventory).addItem(copy1);
+		verify(playerInventory).addItem(copy2);
 	}
 
 	@Test
@@ -390,7 +558,7 @@ class StopwatchCraftListenerTest {
 	}
 
 	@Test
-	void onCraftItem_shiftClickSingleCraftOrNormalClick_allowsVanillaCraft() {
+	void onCraftItem_shiftClickSingleCraft_allowsVanillaCraft() {
 		// Given
 		ItemStack result = mock(ItemStack.class);
 		Recipe recipe = mock(Recipe.class);
@@ -401,28 +569,43 @@ class StopwatchCraftListenerTest {
 		ItemStack singleGold = mockStack(Material.GOLD_INGOT, 1);
 		when(craftingInventory.getMatrix()).thenReturn(new ItemStack[] { singleGold });
 
-		CraftItemEvent shiftSingle = mock(CraftItemEvent.class);
-		when(shiftSingle.getRecipe()).thenReturn(recipe);
-		when(shiftSingle.getWhoClicked()).thenReturn(player);
-		when(shiftSingle.isShiftClick()).thenReturn(true);
-		when(shiftSingle.getInventory()).thenReturn(craftingInventory);
-
-		CraftItemEvent normalClick = mock(CraftItemEvent.class);
-		when(normalClick.getRecipe()).thenReturn(recipe);
-		when(normalClick.getWhoClicked()).thenReturn(player);
-		when(normalClick.isShiftClick()).thenReturn(false);
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getWhoClicked()).thenReturn(player);
+		when(event.isShiftClick()).thenReturn(true);
+		when(event.getInventory()).thenReturn(craftingInventory);
 
 		// When
-		listener.onCraftItem(shiftSingle);
-		listener.onCraftItem(normalClick);
+		listener.onCraftItem(event);
 
 		// Then
-		verify(shiftSingle, never()).setCancelled(true);
-		verify(normalClick, never()).setCancelled(true);
+		verify(event, never()).setCancelled(true);
 	}
 
 	@Test
-	void onCraftItem_disabledRecipeOrNoPermission_cancelsEvent() {
+	void onCraftItem_normalClick_allowsVanillaCraft() {
+		// Given
+		ItemStack result = mock(ItemStack.class);
+		Recipe recipe = mock(Recipe.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+		when(player.hasPermission("stopwatch.craft")).thenReturn(true);
+
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getWhoClicked()).thenReturn(player);
+		when(event.isShiftClick()).thenReturn(false);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+	}
+
+	@Test
+	void onCraftItem_withoutCraftPermission_cancelsEvent() {
+		// Given
 		ItemStack result = mock(ItemStack.class);
 		Recipe recipe = mock(Recipe.class);
 		when(recipe.getResult()).thenReturn(result);
@@ -433,15 +616,36 @@ class StopwatchCraftListenerTest {
 		when(event.getRecipe()).thenReturn(recipe);
 		when(event.getWhoClicked()).thenReturn(player);
 
+		// When
 		listener.onCraftItem(event);
 
+		// Then
+		verify(event).setCancelled(true);
+	}
+
+	@Test
+	void onCraftItem_recipeDisabledInConfig_cancelsEvent() {
+		// Given
+		listener.updateConfig(configWithRecipeEnabled(false), MODEL_KEY);
+		ItemStack result = mock(ItemStack.class);
+		Recipe recipe = mock(Recipe.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+
+		CraftItemEvent event = mock(CraftItemEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+
+		// When
+		listener.onCraftItem(event);
+
+		// Then
 		verify(event).setCancelled(true);
 	}
 
 	private ItemStack mockStack(Material type, int amount) {
 		ItemStack stack = mock(ItemStack.class);
-		org.mockito.Mockito.lenient().when(stack.getType()).thenReturn(type);
-		org.mockito.Mockito.lenient().when(stack.getAmount()).thenReturn(amount);
+		lenient().when(stack.getType()).thenReturn(type);
+		lenient().when(stack.getAmount()).thenReturn(amount);
 
 		return stack;
 	}

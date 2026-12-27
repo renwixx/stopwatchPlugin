@@ -320,6 +320,99 @@ class StopwatchSoundManagerTest {
 	}
 
 	@Test
+	void setRpManager_blankOrColonsOnlyNamespace_defaultsToMinecraftNamespace() {
+		// Given
+		soundManager.setRpManager("   ");
+		Player player = mockOnlinePlayer(UUID.randomUUID());
+		Location location = new Location(null, 0.0, 64.0, 0.0);
+		when(player.getLocation()).thenReturn(location);
+		stubSchedulerReturning(mock(BukkitTask.class));
+		ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+
+		// When
+		soundManager.startTicking(player);
+		verify(scheduler).runTaskTimer(eq(plugin), runnableCaptor.capture(), eq(0L), eq(8L));
+		runnableCaptor.getValue().run();
+
+		// Then
+		verify(player).playSound(location, "minecraft:stopwatch", SoundCategory.MASTER, 0.25f, 1.0f);
+	}
+
+	@Test
+	void startTicking_disabledWhileAlreadyTicking_cancelsExistingTask() {
+		// Given
+		Player player = mockOnlinePlayer(UUID.randomUUID());
+		BukkitTask existingTask = mock(BukkitTask.class);
+		stubSchedulerReturning(existingTask);
+		soundManager.startTicking(player, true, 0.5f);
+
+		// When
+		soundManager.startTicking(player, false, 0.5f);
+
+		// Then
+		verify(existingTask).cancel();
+		verify(scheduler, times(1)).runTaskTimer(eq(plugin), any(Runnable.class), anyLong(), anyLong());
+	}
+
+	@Test
+	void startTicking_zeroVolumeWhileAlreadyTicking_cancelsExistingTask() {
+		// Given
+		Player player = mockOnlinePlayer(UUID.randomUUID());
+		BukkitTask existingTask = mock(BukkitTask.class);
+		stubSchedulerReturning(existingTask);
+		soundManager.startTicking(player, true, 0.5f);
+
+		// When
+		soundManager.startTicking(player, true, 0.0f);
+
+		// Then
+		verify(existingTask).cancel();
+		verify(scheduler, times(1)).runTaskTimer(eq(plugin), any(Runnable.class), anyLong(), anyLong());
+	}
+
+	@Test
+	void startTicking_offlineCallbackCleansMap_subsequentStopTickingDoesNotCancelAgain() {
+		// Given
+		Player player = mockPlayer(UUID.randomUUID());
+		when(player.isOnline()).thenReturn(true, false);
+		BukkitTask task = mock(BukkitTask.class);
+		stubSchedulerReturning(task);
+		ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+
+		// When
+		soundManager.startTicking(player);
+		verify(scheduler).runTaskTimer(eq(plugin), runnableCaptor.capture(), eq(0L), eq(8L));
+		runnableCaptor.getValue().run();
+		soundManager.stopTicking(player);
+
+		// Then
+		verify(task, times(1)).cancel();
+	}
+
+	@Test
+	void startTicking_synchronousOfflineCallbackBeforeTaskAssigned_doesNotThrow() {
+		// Given: simulate a scheduler invoking the runnable synchronously before returning BukkitTask.
+		Player player = mockPlayer(UUID.randomUUID());
+		when(player.isOnline()).thenReturn(true, false);
+		BukkitTask task = mock(BukkitTask.class);
+		when(plugin.getServer()).thenReturn(server);
+		when(server.getScheduler()).thenReturn(scheduler);
+		when(scheduler.runTaskTimer(eq(plugin), any(Runnable.class), anyLong(), anyLong()))
+			.thenAnswer(inv -> {
+				Runnable callback = inv.getArgument(1);
+				callback.run();
+				return task;
+			});
+
+		// When
+		soundManager.startTicking(player);
+
+		// Then
+		verify(player, never()).playSound(any(Location.class), anyString(), any(SoundCategory.class), anyFloat(), anyFloat());
+		verify(task, never()).cancel();
+	}
+
+	@Test
 	void startTicking_disabledZeroNegativeOrNonFiniteVolume_doesNotScheduleTask() {
 		Player player = mockPlayer(UUID.randomUUID());
 

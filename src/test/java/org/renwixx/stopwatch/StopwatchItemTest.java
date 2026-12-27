@@ -37,6 +37,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -221,6 +222,48 @@ class StopwatchItemTest {
 	}
 
 	@Test
+	void applyMeta_displayNameWithExplicitItalic_preservesItalicDecoration() {
+		// Given
+		PluginConfig config = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 1);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		stubLoreLocaleStrings("Stopwatch");
+		stubLoreLocaleComponents();
+		when(localeManager.getComponent("lore.name"))
+			.thenReturn(Component.text("Stopwatch").decoration(TextDecoration.ITALIC, true));
+
+		// When
+		stopwatchItem.applyMeta(meta, localeManager, config, MODEL_KEY);
+
+		// Then
+		ArgumentCaptor<Component> nameCaptor = ArgumentCaptor.forClass(Component.class);
+		verify(meta).displayName(nameCaptor.capture());
+		assertThat(nameCaptor.getValue().decoration(TextDecoration.ITALIC)).isEqualTo(TextDecoration.State.TRUE);
+	}
+
+	@Test
+	void refreshIfOutdated_secondGetItemMetaReturnsNull_returnsFalseWithoutUpdating() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		ItemStack clock = mock(ItemStack.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(clock.getType()).thenReturn(Material.CLOCK);
+		when(clock.hasItemMeta()).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(meta, (ItemMeta) null);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+
+		// When
+		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(actual).isFalse();
+		verify(clock, never()).setItemMeta(any());
+	}
+
+	@Test
 	void refreshIfOutdated_nonStopwatchItem_returnsFalseWithoutTouchingMeta() {
 		// Given
 		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
@@ -321,10 +364,37 @@ class StopwatchItemTest {
 	}
 
 	@Test
+	void loreSignature_startFinishBlocksOrDefaultLocaleChanged_producesDifferentSignatures() {
+		// Given
+		PluginConfig base = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 1);
+		PluginConfig differentStart = configWith(Material.GOLD_BLOCK, Material.EMERALD_BLOCK, 1);
+		PluginConfig differentFinish = configWith(Material.DIAMOND_BLOCK, Material.IRON_BLOCK, 1);
+		PluginConfig differentLocale = new PluginConfig(
+			PluginConfig.LocaleMode.AUTO, "ru", Set.of(Material.DIAMOND_BLOCK), Set.of(Material.EMERALD_BLOCK), 1,
+			true, true, 2, 32, "minecraft", true, 0.25f, 8L, true,
+			PluginConfig.TimeFormat.FULL, PluginConfig.ActionBarColor.GREEN
+		);
+		stubLoreLocaleStrings("Stopwatch");
+
+		// When
+		String baseSig = StopwatchItem.loreSignature(localeManager, base, MODEL_KEY);
+		String startSig = StopwatchItem.loreSignature(localeManager, differentStart, MODEL_KEY);
+		String finishSig = StopwatchItem.loreSignature(localeManager, differentFinish, MODEL_KEY);
+		String localeSig = StopwatchItem.loreSignature(localeManager, differentLocale, MODEL_KEY);
+
+		// Then
+		assertThat(startSig).isNotEqualTo(baseSig);
+		assertThat(finishSig).isNotEqualTo(baseSig);
+		assertThat(localeSig).isNotEqualTo(baseSig);
+	}
+
+	@Test
 	void refreshInventory_nullInventory_doesNothing() {
 		PluginConfig config = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 1);
 
 		stopwatchItem.refreshInventory(null, localeManager, config, MODEL_KEY);
+
+		verifyNoInteractions(localeManager);
 	}
 
 	@Test
@@ -417,7 +487,32 @@ class StopwatchItemTest {
 
 	@Test
 	void isActive_nonStopwatchItem_returnsFalse() {
+		ItemStack stick = mock(ItemStack.class);
+		when(stick.getType()).thenReturn(Material.STICK);
+
 		assertThat(stopwatchItem.isActive(null)).isFalse();
+		assertThat(stopwatchItem.isActive(stick)).isFalse();
+	}
+
+	@Test
+	void isActive_secondGetItemMetaReturnsNull_returnsFalse() {
+		ItemStack clock = mock(ItemStack.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(clock.getType()).thenReturn(Material.CLOCK);
+		when(clock.hasItemMeta()).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(meta, (ItemMeta) null);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+
+		assertThat(stopwatchItem.isActive(clock)).isFalse();
+	}
+
+	@Test
+	void isActive_pdcActiveFlagSetToNonOneByte_returnsFalse() {
+		ItemStack clock = mockClockWithActiveFlag((byte) 2);
+
+		assertThat(stopwatchItem.isActive(clock)).isFalse();
 	}
 
 	@Test
@@ -575,10 +670,20 @@ class StopwatchItemTest {
 	}
 
 	@Test
-	void resolveModelKey_nullOrBlankNamespace_returnsMinecraftKey() {
+	void resolveModelKey_nullOrBlankNamespace_returnsMinecraftKeyWithoutWarning() {
 		assertThat(StopwatchItem.resolveModelKey(null, logger)).isEqualTo(NamespacedKey.minecraft("stopwatch"));
 		assertThat(StopwatchItem.resolveModelKey("   ", logger)).isEqualTo(NamespacedKey.minecraft("stopwatch"));
 		assertThat(StopwatchItem.resolveModelKey(":::", logger)).isEqualTo(NamespacedKey.minecraft("stopwatch"));
+		verifyNoInteractions(logger);
+	}
+
+	@Test
+	void applyItemModel_nullModelKey_doesNothing() {
+		ItemMeta meta = mock(ItemMeta.class);
+
+		StopwatchItem.applyItemModel(meta, null);
+
+		verifyNoInteractions(meta);
 	}
 
 	private PluginConfig configWith(Material start, Material finish, int depth) {

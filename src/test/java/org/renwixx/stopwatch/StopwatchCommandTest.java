@@ -19,9 +19,11 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -75,7 +77,7 @@ class StopwatchCommandTest {
 
 		assertThat(menuResult).isTrue();
 		assertThat(infoResult).isTrue();
-		verify(openMenuAction, org.mockito.Mockito.times(2)).accept(playerSender);
+		verify(openMenuAction, times(2)).accept(playerSender);
 	}
 
 	@Test
@@ -92,16 +94,18 @@ class StopwatchCommandTest {
 	}
 
 	@Test
-	void onCommand_noArgsOrInfoAsConsole_sendsPlayerOnlyMessage() {
+	void onCommand_noArgsMenuAndInfoAsConsole_sendsPlayerOnlyMessage() {
 		Component playerOnly = Component.text("Player only");
 		when(localeManager.getComponent(consoleSender, "command.player-only")).thenReturn(playerOnly);
 
 		boolean noArgsResult = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[0]);
+		boolean menuResult = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "menu" });
 		boolean infoResult = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "info" });
 
 		assertThat(noArgsResult).isTrue();
+		assertThat(menuResult).isTrue();
 		assertThat(infoResult).isTrue();
-		verify(consoleSender, org.mockito.Mockito.times(2)).sendMessage(playerOnly);
+		verify(consoleSender, times(3)).sendMessage(playerOnly);
 		verify(openMenuAction, never()).accept(any());
 	}
 
@@ -186,7 +190,32 @@ class StopwatchCommandTest {
 
 		verify(giveAction).accept(playerSender);
 		verify(playerSender).sendMessage(selfMsg);
-		verify(localeManager, never()).getComponent(any(), org.mockito.ArgumentMatchers.eq("command.received"));
+		verify(localeManager, never()).getComponent(any(), eq("command.received"));
+	}
+
+	@Test
+	void onCommand_giveOtherOnlinePlayerAsAdminPlayer_givesToTargetAndNotifiesBoth() {
+		Player target = mock(Player.class);
+		Component targetName = Component.text("Alex");
+		Component adminMsg = Component.text("Gave to Alex");
+		Component targetMsg = Component.text("Received stopwatch");
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(target.displayName()).thenReturn(targetName);
+		when(localeManager.getComponent(playerSender, "command.give-other", Map.of("%player_name%", targetName)))
+			.thenReturn(adminMsg);
+		when(localeManager.getComponent(target, "command.received")).thenReturn(targetMsg);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(() -> Bukkit.getPlayerExact("Alex")).thenReturn(target);
+
+			boolean actual = stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "give", "Alex" });
+
+			assertThat(actual).isTrue();
+		}
+
+		verify(giveAction).accept(target);
+		verify(playerSender).sendMessage(adminMsg);
+		verify(target).sendMessage(targetMsg);
 	}
 
 	@Test
@@ -332,6 +361,29 @@ class StopwatchCommandTest {
 			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> online);
 
 			List<String> actual = stopwatchCommand.onTabComplete(consoleSender, command, "stopwatch", new String[] { "give", "st" });
+
+			assertThat(actual).containsExactly("Steve");
+		}
+	}
+
+	@Test
+	void onTabComplete_emptyArgsArray_returnsEmptyList() {
+		List<String> actual = stopwatchCommand.onTabComplete(consoleSender, command, "stopwatch", new String[0]);
+
+		assertThat(actual).isEmpty();
+	}
+
+	@Test
+	void onTabComplete_giveUppercaseSecondArgAsAdmin_returnsMatchingOnlinePlayers() {
+		Player steve = mock(Player.class);
+		when(steve.getName()).thenReturn("Steve");
+		when(consoleSender.hasPermission("stopwatch.admin")).thenReturn(true);
+
+		Collection<? extends Player> online = List.of(steve);
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> online);
+
+			List<String> actual = stopwatchCommand.onTabComplete(consoleSender, command, "stopwatch", new String[] { "GIVE", "s" });
 
 			assertThat(actual).containsExactly("Steve");
 		}

@@ -69,6 +69,68 @@ class LangResourcesTest {
 		verifyNoInteractions(logger);
 	}
 
+	@Test
+	void pluginYml_declaresExpectedMainCommandAndPermissions() throws IOException {
+		YamlConfiguration pluginYml = loadYamlResource("plugin.yml");
+
+		assertThat(pluginYml.getString("main")).isEqualTo("org.renwixx.stopwatch.StopwatchPlugin");
+		assertThat(pluginYml.isConfigurationSection("commands.stopwatch")).isTrue();
+		assertThat(pluginYml.isConfigurationSection("permissions.stopwatch.use")).isTrue();
+		assertThat(pluginYml.isConfigurationSection("permissions.stopwatch.craft")).isTrue();
+		assertThat(pluginYml.isConfigurationSection("permissions.stopwatch.admin")).isTrue();
+	}
+
+	@Test
+	void builtInEnglishLocale_containsAllKeysReferencedByPluginCode() throws IOException {
+		YamlConfiguration english = loadYamlResource("lang/en.yml");
+		List<String> requiredKeys = List.of(
+			"command.reload",
+			"command.no-permission",
+			"command.usage",
+			"command.player-only",
+			"command.player-not-found",
+			"command.give-self",
+			"command.give-other",
+			"command.received",
+			"lore.name",
+			"lore.text-1",
+			"lore.text-1-direct",
+			"lore.text-2",
+			"lore.text-3",
+			"lore.text-4",
+			"stopwatch.start",
+			"stopwatch.stop",
+			"stopwatch.broke",
+			"stopwatch.cancelled",
+			"menu.title",
+			"menu.enabled",
+			"menu.disabled",
+			"menu.info.start-title",
+			"menu.info.finish-title",
+			"menu.info.depth",
+			"menu.info.depth-direct",
+			"menu.info.break-destroy",
+			"menu.info.break-reset",
+			"menu.sound.title",
+			"menu.sound.status",
+			"menu.sound.volume",
+			"menu.sound.hint-toggle",
+			"menu.sound.hint-volume",
+			"menu.actionbar.title",
+			"menu.actionbar.status",
+			"menu.actionbar.hint",
+			"menu.format.title",
+			"menu.format.current",
+			"menu.format.preview",
+			"menu.format.hint",
+			"menu.color.title",
+			"menu.color.current",
+			"menu.color.hint"
+		);
+
+		assertThat(leafKeys(english)).containsExactlyInAnyOrderElementsOf(requiredKeys);
+	}
+
 	private YamlConfiguration loadYamlResource(String path) throws IOException {
 		try (InputStream stream = getClass().getClassLoader().getResourceAsStream(path)) {
 			assertThat(stream).as("resource %s", path).isNotNull();
