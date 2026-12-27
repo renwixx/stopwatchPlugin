@@ -37,6 +37,7 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -172,7 +173,7 @@ class StopwatchPluginTest {
 		Inventory top = mock(Inventory.class);
 		when(menuViewer.getOpenInventory()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 		Collection<? extends Player> online = List.of(menuViewer);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -232,6 +233,8 @@ class StopwatchPluginTest {
 
 		Player onlinePlayer = mock(Player.class);
 		PlayerInventory playerInventory = mock(PlayerInventory.class);
+		when(onlinePlayer.hasPermission("stopwatch.craft")).thenReturn(true);
+		when(onlinePlayer.hasDiscoveredRecipe(NamespacedKey.fromString("stopwatch:stopwatch_recipe"))).thenReturn(false);
 		when(onlinePlayer.getInventory()).thenReturn(playerInventory);
 		when(playerInventory.getContents()).thenReturn(new ItemStack[0]);
 		Collection<? extends Player> onlinePlayers = List.of(onlinePlayer);
@@ -255,8 +258,72 @@ class StopwatchPluginTest {
 			verify(plugin).reloadConfig();
 			bukkit.verify(() -> Bukkit.removeRecipe(NamespacedKey.fromString("stopwatch:stopwatch_recipe")));
 			bukkit.verify(() -> Bukkit.addRecipe(any(ShapedRecipe.class)), times(2));
+			verify(onlinePlayer).discoverRecipe(NamespacedKey.fromString("stopwatch:stopwatch_recipe"));
 			verify(playerInventory).getContents();
 		}
+	}
+
+	@Test
+	void reloadCallback_refreshesCursorAndOpenStorageInventoryButSkipsVirtualGui() {
+		// Given
+		YamlConfiguration yaml = new YamlConfiguration();
+		StopwatchPlugin plugin = createPluginSpy(yaml, pluginCommand);
+		doNothing().when(plugin).reloadConfig();
+		ItemFactory itemFactory = mockItemFactory();
+
+		Player storageViewer = mock(Player.class);
+		PlayerInventory storagePlayerInv = mock(PlayerInventory.class);
+		InventoryView storageView = mock(InventoryView.class);
+		Inventory chestTop = mock(Inventory.class);
+		ItemStack outdatedCursor = mock(ItemStack.class);
+		ItemMeta cursorMeta = mock(ItemMeta.class);
+		PersistentDataContainer cursorPdc = mock(PersistentDataContainer.class);
+		when(outdatedCursor.getType()).thenReturn(Material.CLOCK);
+		when(outdatedCursor.hasItemMeta()).thenReturn(true);
+		when(outdatedCursor.getItemMeta()).thenReturn(cursorMeta);
+		when(cursorMeta.getPersistentDataContainer()).thenReturn(cursorPdc);
+		when(cursorPdc.has(NamespacedKey.fromString("stopwatch:is_stopwatch"), PersistentDataType.BYTE)).thenReturn(true);
+		when(cursorPdc.get(NamespacedKey.fromString("stopwatch:lore_sig"), PersistentDataType.STRING)).thenReturn("old");
+
+		when(storageViewer.getInventory()).thenReturn(storagePlayerInv);
+		when(storagePlayerInv.getContents()).thenReturn(new ItemStack[0]);
+		when(storageViewer.getItemOnCursor()).thenReturn(outdatedCursor);
+		when(storageViewer.getOpenInventory()).thenReturn(storageView);
+		when(storageView.getTopInventory()).thenReturn(chestTop);
+		when(chestTop.getLocation()).thenReturn(new Location(mock(World.class), 0, 64, 0));
+		when(chestTop.getContents()).thenReturn(new ItemStack[0]);
+
+		Player guiViewer = mock(Player.class);
+		PlayerInventory guiPlayerInv = mock(PlayerInventory.class);
+		InventoryView guiView = mock(InventoryView.class);
+		Inventory virtualGuiTop = mock(Inventory.class);
+		when(guiViewer.getInventory()).thenReturn(guiPlayerInv);
+		when(guiPlayerInv.getContents()).thenReturn(new ItemStack[0]);
+		when(guiViewer.getOpenInventory()).thenReturn(guiView);
+		when(guiView.getTopInventory()).thenReturn(virtualGuiTop);
+		when(virtualGuiTop.getLocation()).thenReturn(null);
+
+		Collection<? extends Player> onlinePlayers = List.of(storageViewer, guiViewer);
+		CommandSender admin = mock(CommandSender.class);
+		when(admin.hasPermission("stopwatch.admin")).thenReturn(true);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getItemFactory).thenReturn(itemFactory);
+			bukkit.when(() -> Bukkit.getRecipe(any(NamespacedKey.class))).thenReturn(null);
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> onlinePlayers);
+
+			plugin.onEnable();
+			ArgumentCaptor<CommandExecutor> executorCaptor = ArgumentCaptor.forClass(CommandExecutor.class);
+			verify(pluginCommand).setExecutor(executorCaptor.capture());
+
+			// When
+			executorCaptor.getValue().onCommand(admin, mock(Command.class), "stopwatch", new String[] { "reload" });
+		}
+
+		// Then
+		verify(storageViewer).setItemOnCursor(outdatedCursor);
+		verify(chestTop).getContents();
+		verify(virtualGuiTop, never()).getContents();
 	}
 
 	@Test
@@ -340,10 +407,27 @@ class StopwatchPluginTest {
 		CommandSender admin = mock(CommandSender.class);
 		when(admin.hasPermission("stopwatch.admin")).thenReturn(true);
 
+		Player onlinePlayer = mock(Player.class);
+		PlayerInventory playerInventory = mock(PlayerInventory.class);
+		NamespacedKey recipeKey = NamespacedKey.fromString("stopwatch:stopwatch_recipe");
+		List<String> callOrder = new ArrayList<>();
+		when(onlinePlayer.hasDiscoveredRecipe(recipeKey)).thenReturn(true);
+		when(onlinePlayer.undiscoverRecipe(recipeKey)).thenAnswer(inv -> {
+			callOrder.add("undiscover");
+			return true;
+		});
+		when(onlinePlayer.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getContents()).thenReturn(new ItemStack[0]);
+		Collection<? extends Player> onlinePlayers = List.of(onlinePlayer);
+
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
 			bukkit.when(Bukkit::getItemFactory).thenReturn(itemFactory);
 			bukkit.when(() -> Bukkit.getRecipe(any(NamespacedKey.class))).thenReturn(null);
-			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> List.of());
+			bukkit.when(() -> Bukkit.removeRecipe(recipeKey)).thenAnswer(inv -> {
+				callOrder.add("removeRecipe");
+				return true;
+			});
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> onlinePlayers);
 
 			plugin.onEnable();
 			ArgumentCaptor<CommandExecutor> executorCaptor = ArgumentCaptor.forClass(CommandExecutor.class);
@@ -352,8 +436,8 @@ class StopwatchPluginTest {
 			// When
 			executorCaptor.getValue().onCommand(admin, mock(Command.class), "stopwatch", new String[] { "reload" });
 
-			// Then: addRecipe called only once (onEnable), removed on reload, not re-added.
-			bukkit.verify(() -> Bukkit.removeRecipe(NamespacedKey.fromString("stopwatch:stopwatch_recipe")));
+			// Then: undiscover must run before Bukkit.removeRecipe so RecipeManager still resolves the key.
+			assertThat(callOrder).containsExactly("undiscover", "removeRecipe");
 			bukkit.verify(() -> Bukkit.addRecipe(any(ShapedRecipe.class)), times(1));
 		}
 	}

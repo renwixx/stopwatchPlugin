@@ -5,12 +5,19 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.lang.reflect.Method;
+
 public final class StopwatchPlugin extends JavaPlugin {
+
+	// Bukkit#updateRecipes() was introduced in Paper 1.19.4+.
+	private static final Method UPDATE_RECIPES = findUpdateRecipesMethod();
 
 	private StopwatchSoundManager soundManager;
 	private LocaleManager localeManager;
@@ -52,10 +59,17 @@ public final class StopwatchPlugin extends JavaPlugin {
 		this.soundManager = new StopwatchSoundManager(this, config);
 		this.stopwatchTask = new StopwatchTask(soundManager, localeManager, stopwatchItem, preferences, config);
 		this.craftListener = new StopwatchCraftListener(stopwatchItem, localeManager, stopwatchRecipeKey, config, modelKey);
-		this.stopwatchMenu = new StopwatchMenu(localeManager, preferences, config, stopwatchTask::refreshSound);
+		this.stopwatchMenu = new StopwatchMenu(
+			localeManager,
+			preferences,
+			config,
+			stopwatchTask::refreshSound,
+			stopwatchTask::refreshActionBar
+		);
 
-		getServer().getPluginManager().registerEvents(new InventoryListener(stopwatchItem, stopwatchTask), this);
+		getServer().getPluginManager().registerEvents(new InventoryListener(this, stopwatchItem, stopwatchTask), this);
 		getServer().getPluginManager().registerEvents(craftListener, this);
+		craftListener.registerCrafterGuard(this);
 		getServer().getPluginManager().registerEvents(stopwatchMenu, this);
 
 		PluginCommand command = getCommand("stopwatch");
@@ -92,7 +106,6 @@ public final class StopwatchPlugin extends JavaPlugin {
 	private void reloadPlugin() {
 		stopwatchMenu.closeAll();
 		stopwatchTask.stopAll();
-		Bukkit.removeRecipe(stopwatchRecipeKey);
 
 		reloadConfig();
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
@@ -105,10 +118,30 @@ public final class StopwatchPlugin extends JavaPlugin {
 		stopwatchTask.updateConfig(config);
 		craftListener.updateConfig(config, modelKey);
 		stopwatchMenu.updateConfig(config);
-		createStopwatchRecipe(config, modelKey);
 
+		// CraftBukkit resolves undiscoverRecipe via RecipeManager, so undiscover before removing the recipe.
 		for (Player player : Bukkit.getOnlinePlayers())
+			craftListener.undiscoverIfDisallowed(player);
+
+		Bukkit.removeRecipe(stopwatchRecipeKey);
+		createStopwatchRecipe(config, modelKey);
+		updateClientRecipes();
+
+		for (Player player : Bukkit.getOnlinePlayers()) {
+			craftListener.discoverIfAllowed(player);
 			stopwatchItem.refreshInventory(player.getInventory(), localeManager, config, modelKey);
+
+			ItemStack cursor = player.getItemOnCursor();
+			if (stopwatchItem.refreshIfOutdated(cursor, localeManager, config, modelKey))
+				player.setItemOnCursor(cursor);
+
+			InventoryView view = player.getOpenInventory();
+			if (view != null) {
+				Inventory top = view.getTopInventory();
+				if (StopwatchCraftListener.isRefreshableStorage(top))
+					stopwatchItem.refreshInventory(top, localeManager, config, modelKey);
+			}
+		}
 	}
 
 	private void giveStopwatch(Player target) {
@@ -134,5 +167,24 @@ public final class StopwatchPlugin extends JavaPlugin {
 		recipe.setIngredient('#', Material.GOLD_INGOT);
 		recipe.setIngredient('X', Material.REDSTONE);
 		Bukkit.addRecipe(recipe);
+	}
+
+	private void updateClientRecipes() {
+		if (UPDATE_RECIPES == null)
+			return;
+
+		try {
+			UPDATE_RECIPES.invoke(null);
+		} catch (ReflectiveOperationException e) {
+			getLogger().warning("Failed to resend recipes to clients: " + e.getMessage());
+		}
+	}
+
+	private static Method findUpdateRecipesMethod() {
+		try {
+			return Bukkit.class.getMethod("updateRecipes");
+		} catch (NoSuchMethodException ignored) {
+			return null;
+		}
 	}
 }
