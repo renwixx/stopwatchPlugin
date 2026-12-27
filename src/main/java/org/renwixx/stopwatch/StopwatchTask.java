@@ -102,7 +102,18 @@ public class StopwatchTask implements Runnable {
 	}
 
 	public void cancelStopwatch(Player player) {
-		stopTimerAndBroadcast(player, "stopwatch.broke");
+		stopTimerAndBroadcast(player, "stopwatch.cancelled");
+	}
+
+	public void refreshSound(Player player) {
+		if (!activeTimers.contains(player.getUniqueId()))
+			return;
+
+		soundManager.startTicking(
+			player,
+			preferences.isTickSoundEnabled(player, config),
+			preferences.getTickSoundVolume(player, config)
+		);
 	}
 
 	public void resetPlayer(Player player) {
@@ -214,6 +225,9 @@ public class StopwatchTask implements Runnable {
 		if (stopwatchItem.isActive(inventory.getItemInOffHand()))
 			inventory.setItemInOffHand(null);
 
+		if (stopwatchItem.isActive(player.getItemOnCursor()))
+			player.setItemOnCursor(null);
+
 		breakStopwatch(player);
 	}
 
@@ -221,13 +235,23 @@ public class StopwatchTask implements Runnable {
 		PlayerInventory inventory = player.getInventory();
 		ItemStack[] contents = inventory.getContents();
 		for (int i = 0; i < contents.length; i++) {
-			if (stopwatchItem.isActive(contents[i]))
+			if (stopwatchItem.isActive(contents[i])) {
 				stopwatchItem.setActive(contents[i], false);
+				inventory.setItem(i, contents[i]);
+			}
 		}
 
 		ItemStack offHand = inventory.getItemInOffHand();
-		if (stopwatchItem.isActive(offHand))
+		if (stopwatchItem.isActive(offHand)) {
 			stopwatchItem.setActive(offHand, false);
+			inventory.setItemInOffHand(offHand);
+		}
+
+		ItemStack cursor = player.getItemOnCursor();
+		if (stopwatchItem.isActive(cursor)) {
+			stopwatchItem.setActive(cursor, false);
+			player.setItemOnCursor(cursor);
+		}
 	}
 
 	private void playBreakEffects(Player player) {

@@ -18,6 +18,7 @@ stopwatch:
   start: "%player_name%&2 started the stopwatch."
   stop: "%player_name%&2 stopped the stopwatch at &a%time%&2 (&6%ticks%&2 ticks)"
   broke: "&4%player_name%&c broke the stopwatch!"
+  cancelled: "&e%player_name%&6 reset the stopwatch."
 menu:
   title: "&8Stopwatch"
   enabled: "&aEnabled"

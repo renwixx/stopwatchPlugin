@@ -18,6 +18,7 @@ stopwatch:
   start: "%player_name%&2 запустил секундомер."
   stop: "%player_name%&2 остановил секундомер на &a%time%&2 (&6%ticks%&2 тиков)"
   broke: "&4%player_name%&c сломал секундомер!"
+  cancelled: "&e%player_name%&6 сбросил секундомер."
 menu:
   title: "&8Секундомер"
   enabled: "&aВключено"

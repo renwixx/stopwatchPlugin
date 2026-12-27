@@ -23,10 +23,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -53,28 +56,51 @@ class InventoryListenerTest {
 	@BeforeEach
 	void setUp() {
 		listener = new InventoryListener(stopwatchItem, stopwatchTask);
-		org.mockito.Mockito.lenient().when(stopwatchTask.isDestroyOnBreak()).thenReturn(true);
+		lenient().when(stopwatchTask.isDestroyOnBreak()).thenReturn(true);
 	}
 
 	@Test
-	void onInventoryClick_clickedInventoryIsNull_doesNothing() {
+	void onInventoryClick_clickedOutsideWithoutActiveCursor_doesNothing() {
 		// Given
 		InventoryClickEvent event = mock(InventoryClickEvent.class);
+		when(event.getWhoClicked()).thenReturn(player);
 		when(event.getClickedInventory()).thenReturn(null);
+		when(event.getCursor()).thenReturn(null);
+		when(stopwatchItem.isActive(null)).thenReturn(false);
 
 		// When
 		listener.onInventoryClick(event);
 
 		// Then
-		verify(event, never()).getWhoClicked();
 		verify(event, never()).setCancelled(anyBoolean());
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
+	void onInventoryClick_clickedOutsideWithActiveCursor_cancelsClearsCursorAndBreaks() {
+		// Given
+		ItemStack cursorActive = mock(ItemStack.class);
+		InventoryView view = mock(InventoryView.class);
+		InventoryClickEvent event = mock(InventoryClickEvent.class);
+		when(event.getWhoClicked()).thenReturn(player);
+		when(event.getClickedInventory()).thenReturn(null);
+		when(event.getCursor()).thenReturn(cursorActive);
+		when(event.getView()).thenReturn(view);
+		when(stopwatchItem.isActive(cursorActive)).thenReturn(true);
+
+		// When
+		listener.onInventoryClick(event);
+
+		// Then
+		verify(event).setCancelled(true);
+		verify(view).setCursor(null);
+		verify(stopwatchTask).breakStopwatch(player);
 	}
 
 	@Test
 	void onInventoryClick_nonPlayerClicker_doesNothing() {
 		// Given
 		InventoryClickEvent event = mock(InventoryClickEvent.class);
-		when(event.getClickedInventory()).thenReturn(mock(Inventory.class));
 		when(event.getWhoClicked()).thenReturn(mock(HumanEntity.class));
 
 		// When
@@ -98,6 +124,22 @@ class InventoryListenerTest {
 		listener.onInventoryClick(event);
 
 		// Then
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
+	void onInventoryClick_numberKeyWithNegativeHotbarButton_doesNotQueryInventoryOrCancel() {
+		// Given
+		InventoryClickEvent event = mockClickEvent(null, null, ClickType.NUMBER_KEY);
+		when(event.getHotbarButton()).thenReturn(-1);
+		when(stopwatchItem.isActive(null)).thenReturn(false);
+
+		// When
+		listener.onInventoryClick(event);
+
+		// Then
+		verify(playerInventory, never()).getItem(anyInt());
 		verify(event, never()).setCancelled(true);
 		verify(stopwatchTask, never()).breakStopwatch(any());
 	}
@@ -198,6 +240,71 @@ class InventoryListenerTest {
 	}
 
 	@Test
+	void onInventoryClick_destroyOnBreakFalseWithAllActiveSlots_resetsAndWritesBackAllWithoutDestroying() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack clickedActive = mock(ItemStack.class);
+		ItemStack cursorActive = mock(ItemStack.class);
+		ItemStack hotbarActive = mock(ItemStack.class);
+		InventoryView view = mock(InventoryView.class);
+		InventoryClickEvent event = mockClickEvent(clickedActive, cursorActive, ClickType.NUMBER_KEY);
+		when(event.getView()).thenReturn(view);
+		when(event.getHotbarButton()).thenReturn(2);
+		when(playerInventory.getItem(2)).thenReturn(hotbarActive);
+		when(stopwatchItem.isActive(clickedActive)).thenReturn(true);
+		when(stopwatchItem.isActive(cursorActive)).thenReturn(true);
+		when(stopwatchItem.isActive(hotbarActive)).thenReturn(true);
+
+		// When
+		listener.onInventoryClick(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchItem).setActive(clickedActive, false);
+		verify(event).setCurrentItem(clickedActive);
+		verify(stopwatchItem).setActive(cursorActive, false);
+		verify(view).setCursor(cursorActive);
+		verify(stopwatchItem).setActive(hotbarActive, false);
+		verify(playerInventory).setItem(2, hotbarActive);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
+	void onInventoryClick_destroyOnBreakFalseWithSwapOffhandActive_resetsOffhandAndWritesBack() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack offhandActive = mock(ItemStack.class);
+		InventoryClickEvent event = mockClickEvent(null, null, ClickType.SWAP_OFFHAND);
+		when(playerInventory.getItemInOffHand()).thenReturn(offhandActive);
+		when(stopwatchItem.isActive(null)).thenReturn(false);
+		when(stopwatchItem.isActive(offhandActive)).thenReturn(true);
+
+		// When
+		listener.onInventoryClick(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchItem).setActive(offhandActive, false);
+		verify(playerInventory).setItemInOffHand(offhandActive);
+		verify(stopwatchTask).cancelStopwatch(player);
+	}
+
+	@Test
+	void onInventoryDrag_nonPlayerDragger_doesNothing() {
+		// Given
+		InventoryDragEvent event = mock(InventoryDragEvent.class);
+		when(event.getWhoClicked()).thenReturn(mock(HumanEntity.class));
+
+		// When
+		listener.onInventoryDrag(event);
+
+		// Then
+		verify(event, never()).setCancelled(anyBoolean());
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
 	void onInventoryDrag_activeStopwatchDragged_cancelsClearsCursorAndBreaks() {
 		// Given
 		ItemStack draggedActive = mock(ItemStack.class);
@@ -216,6 +323,35 @@ class InventoryListenerTest {
 		verify(event).setCursor(null);
 		verify(view).setCursor(null);
 		verify(stopwatchTask).breakStopwatch(player);
+	}
+
+	@Test
+	void onInventoryDrag_destroyOnBreakFalse_resetsPlacedItemsAndCursorNotOldCursorClone() {
+		// Given: oldCursor is a pre-drag snapshot clone; real placed items live in newItems and cursor.
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack oldCursorClone = mock(ItemStack.class);
+		ItemStack placedSlotItem = mock(ItemStack.class);
+		ItemStack remainingCursor = mock(ItemStack.class);
+		InventoryDragEvent event = mock(InventoryDragEvent.class);
+		when(event.getWhoClicked()).thenReturn(player);
+		when(event.getOldCursor()).thenReturn(oldCursorClone);
+		when(event.getNewItems()).thenReturn(Map.of(5, placedSlotItem));
+		when(event.getCursor()).thenReturn(remainingCursor);
+		when(stopwatchItem.isActive(oldCursorClone)).thenReturn(true);
+		when(stopwatchItem.isActive(placedSlotItem)).thenReturn(true);
+		when(stopwatchItem.isActive(remainingCursor)).thenReturn(true);
+
+		// When
+		listener.onInventoryDrag(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchItem, never()).setActive(oldCursorClone, false);
+		verify(stopwatchItem).setActive(placedSlotItem, false);
+		verify(stopwatchItem).setActive(remainingCursor, false);
+		verify(event).setCursor(remainingCursor);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
 	}
 
 	@Test
@@ -273,7 +409,30 @@ class InventoryListenerTest {
 	}
 
 	@Test
-	void onPlayerSwapHandItems_activeStopwatchInMainHand_cancelsClearsHandAndBreaks() {
+	void onPlayerDrop_destroyOnBreakFalse_resetsDroppedItemWithoutDeletingDrop() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack activeItem = mock(ItemStack.class);
+		Item droppedEntity = mock(Item.class);
+		when(droppedEntity.getItemStack()).thenReturn(activeItem);
+		when(stopwatchItem.isActive(activeItem)).thenReturn(true);
+		PlayerDropItemEvent event = mock(PlayerDropItemEvent.class);
+		when(event.getItemDrop()).thenReturn(droppedEntity);
+		when(event.getPlayer()).thenReturn(player);
+
+		// When
+		listener.onPlayerDrop(event);
+
+		// Then
+		verify(droppedEntity, never()).remove();
+		verify(stopwatchItem).setActive(activeItem, false);
+		verify(droppedEntity).setItemStack(activeItem);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
+	void onPlayerSwapHandItems_activeStopwatchInMainHand_cancelsClearsMainHandAndBreaks() {
 		// Given
 		ItemStack activeItem = mock(ItemStack.class);
 		ItemStack otherItem = mock(ItemStack.class);
@@ -294,6 +453,58 @@ class InventoryListenerTest {
 		verify(playerInventory).setItemInMainHand(null);
 		verify(playerInventory, never()).setItemInOffHand(null);
 		verify(stopwatchTask).breakStopwatch(player);
+	}
+
+	@Test
+	void onPlayerSwapHandItems_activeStopwatchInOffHand_cancelsClearsOffHandAndBreaks() {
+		// Given
+		ItemStack activeItem = mock(ItemStack.class);
+		ItemStack otherItem = mock(ItemStack.class);
+		when(stopwatchItem.isActive(activeItem)).thenReturn(true);
+		when(stopwatchItem.isActive(otherItem)).thenReturn(false);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getItemInMainHand()).thenReturn(otherItem);
+		when(playerInventory.getItemInOffHand()).thenReturn(activeItem);
+
+		// mainHandItem is what moves from offhand into main hand.
+		PlayerSwapHandItemsEvent event = new PlayerSwapHandItemsEvent(player, activeItem, otherItem);
+
+		// When
+		listener.onPlayerSwapHandItems(event);
+
+		// Then
+		assertThat(event.isCancelled()).isTrue();
+		verify(playerInventory, never()).setItemInMainHand(null);
+		verify(playerInventory).setItemInOffHand(null);
+		verify(stopwatchTask).breakStopwatch(player);
+	}
+
+	@Test
+	void onPlayerSwapHandItems_destroyOnBreakFalse_resetsClonedItemsAndWritesBackViaSetters() {
+		// Given: simulate Bukkit returning fresh clones on every getter call.
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack mainClone1 = mock(ItemStack.class);
+		ItemStack mainClone2 = mock(ItemStack.class);
+		ItemStack offClone1 = mock(ItemStack.class);
+		ItemStack offClone2 = mock(ItemStack.class);
+		PlayerSwapHandItemsEvent event = mock(PlayerSwapHandItemsEvent.class);
+		when(event.getPlayer()).thenReturn(player);
+		when(event.getMainHandItem()).thenReturn(mainClone1, mainClone2);
+		when(event.getOffHandItem()).thenReturn(offClone1, offClone2);
+		when(stopwatchItem.isActive(mainClone1)).thenReturn(true);
+		when(stopwatchItem.isActive(offClone1)).thenReturn(true);
+
+		// When
+		listener.onPlayerSwapHandItems(event);
+
+		// Then: the same clone that was mutated must be passed to the setter.
+		verify(event, never()).setCancelled(true);
+		verify(stopwatchItem).setActive(mainClone1, false);
+		verify(event).setMainHandItem(mainClone1);
+		verify(stopwatchItem).setActive(offClone1, false);
+		verify(event).setOffHandItem(offClone1);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
 	}
 
 	@Test
@@ -351,6 +562,131 @@ class InventoryListenerTest {
 	}
 
 	@Test
+	void onPlayerDeath_destroyOnBreakFalseWithActiveDrop_resetsItemKeepsDropAndCancels() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack activeItem = mock(ItemStack.class);
+		ItemStack normalItem = mock(ItemStack.class);
+		List<ItemStack> drops = new ArrayList<>(List.of(activeItem, normalItem));
+		when(stopwatchItem.isActive(activeItem)).thenReturn(true);
+		when(stopwatchItem.isActive(normalItem)).thenReturn(false);
+		PlayerDeathEvent event = mock(PlayerDeathEvent.class);
+		when(event.getDrops()).thenReturn(drops);
+		when(event.getEntity()).thenReturn(player);
+
+		// When
+		listener.onPlayerDeath(event);
+
+		// Then
+		assertThat(drops).containsExactly(activeItem, normalItem);
+		verify(stopwatchItem).setActive(activeItem, false);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
+	void onPlayerDeath_destroyOnBreakFalseWithNoActiveDrops_doesNotCancel() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack normalItem = mock(ItemStack.class);
+		List<ItemStack> drops = new ArrayList<>(List.of(normalItem));
+		when(stopwatchItem.isActive(normalItem)).thenReturn(false);
+		PlayerDeathEvent event = mock(PlayerDeathEvent.class);
+		when(event.getDrops()).thenReturn(drops);
+
+		// When
+		listener.onPlayerDeath(event);
+
+		// Then
+		verify(stopwatchItem, never()).setActive(any(), anyBoolean());
+		verify(stopwatchTask, never()).cancelStopwatch(any());
+	}
+
+	@Test
+	void onPlayerDeath_keepInventoryTrueAndDestroyOnBreakTrue_clearsInventoryOffhandAndCursorAndBreaks() {
+		// Given
+		ItemStack activeMain = mock(ItemStack.class);
+		ItemStack normalItem = mock(ItemStack.class);
+		ItemStack activeOff = mock(ItemStack.class);
+		ItemStack activeCursor = mock(ItemStack.class);
+		PlayerDeathEvent event = mock(PlayerDeathEvent.class);
+		when(event.getKeepInventory()).thenReturn(true);
+		when(event.getEntity()).thenReturn(player);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getContents()).thenReturn(new ItemStack[] { normalItem, activeMain });
+		when(playerInventory.getItemInOffHand()).thenReturn(activeOff);
+		when(player.getItemOnCursor()).thenReturn(activeCursor);
+		when(stopwatchItem.isActive(normalItem)).thenReturn(false);
+		when(stopwatchItem.isActive(activeMain)).thenReturn(true);
+		when(stopwatchItem.isActive(activeOff)).thenReturn(true);
+		when(stopwatchItem.isActive(activeCursor)).thenReturn(true);
+
+		// When
+		listener.onPlayerDeath(event);
+
+		// Then
+		verify(playerInventory).setItem(1, null);
+		verify(playerInventory).setItemInOffHand(null);
+		verify(player).setItemOnCursor(null);
+		verify(stopwatchTask).breakStopwatch(player);
+		verify(stopwatchTask, never()).cancelStopwatch(any());
+	}
+
+	@Test
+	void onPlayerDeath_keepInventoryTrueAndDestroyOnBreakFalse_resetsItemsAndCancelsWithoutDestroying() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack activeMain = mock(ItemStack.class);
+		ItemStack activeOff = mock(ItemStack.class);
+		ItemStack activeCursor = mock(ItemStack.class);
+		PlayerDeathEvent event = mock(PlayerDeathEvent.class);
+		when(event.getKeepInventory()).thenReturn(true);
+		when(event.getEntity()).thenReturn(player);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getContents()).thenReturn(new ItemStack[] { activeMain });
+		when(playerInventory.getItemInOffHand()).thenReturn(activeOff);
+		when(player.getItemOnCursor()).thenReturn(activeCursor);
+		when(stopwatchItem.isActive(activeMain)).thenReturn(true);
+		when(stopwatchItem.isActive(activeOff)).thenReturn(true);
+		when(stopwatchItem.isActive(activeCursor)).thenReturn(true);
+
+		// When
+		listener.onPlayerDeath(event);
+
+		// Then
+		verify(stopwatchItem).setActive(activeMain, false);
+		verify(playerInventory).setItem(0, activeMain);
+		verify(stopwatchItem).setActive(activeOff, false);
+		verify(playerInventory).setItemInOffHand(activeOff);
+		verify(stopwatchItem).setActive(activeCursor, false);
+		verify(player).setItemOnCursor(activeCursor);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
+	void onPlayerDeath_keepInventoryTrueWithNoActiveStopwatch_doesNotBreakOrCancel() {
+		// Given
+		ItemStack normalItem = mock(ItemStack.class);
+		PlayerDeathEvent event = mock(PlayerDeathEvent.class);
+		when(event.getKeepInventory()).thenReturn(true);
+		when(event.getEntity()).thenReturn(player);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getContents()).thenReturn(new ItemStack[] { normalItem });
+		when(playerInventory.getItemInOffHand()).thenReturn(null);
+		when(player.getItemOnCursor()).thenReturn(null);
+		when(stopwatchItem.isActive(normalItem)).thenReturn(false);
+		when(stopwatchItem.isActive(null)).thenReturn(false);
+
+		// When
+		listener.onPlayerDeath(event);
+
+		// Then
+		verify(stopwatchTask, never()).breakStopwatch(any());
+		verify(stopwatchTask, never()).cancelStopwatch(any());
+	}
+
+	@Test
 	void onPlayerQuit_playerLeaves_resetsPlayerTimerAndStopwatchState() {
 		// Given
 		PlayerQuitEvent event = new PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED);
@@ -360,49 +696,6 @@ class InventoryListenerTest {
 
 		// Then
 		verify(stopwatchTask).resetPlayer(player);
-	}
-
-	@Test
-	void onInventoryClick_destroyOnBreakFalse_resetsItemToIdleAndCancelsTimerWithoutDestroying() {
-		// Given
-		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
-		ItemStack activeStopwatch = mock(ItemStack.class);
-		InventoryClickEvent event = mockClickEvent(activeStopwatch, null, ClickType.LEFT);
-		when(stopwatchItem.isActive(activeStopwatch)).thenReturn(true);
-		when(stopwatchItem.isActive(null)).thenReturn(false);
-
-		// When
-		listener.onInventoryClick(event);
-
-		// Then
-		verify(event, never()).setCancelled(true);
-		verify(event, never()).setCurrentItem(null);
-		verify(stopwatchItem).setActive(activeStopwatch, false);
-		verify(stopwatchTask).cancelStopwatch(player);
-		verify(stopwatchTask, never()).breakStopwatch(any());
-	}
-
-	@Test
-	void onPlayerDrop_destroyOnBreakFalse_resetsDroppedItemWithoutDeletingDrop() {
-		// Given
-		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
-		ItemStack activeItem = mock(ItemStack.class);
-		Item droppedEntity = mock(Item.class);
-		when(droppedEntity.getItemStack()).thenReturn(activeItem);
-		when(stopwatchItem.isActive(activeItem)).thenReturn(true);
-		PlayerDropItemEvent event = mock(PlayerDropItemEvent.class);
-		when(event.getItemDrop()).thenReturn(droppedEntity);
-		when(event.getPlayer()).thenReturn(player);
-
-		// When
-		listener.onPlayerDrop(event);
-
-		// Then
-		verify(droppedEntity, never()).remove();
-		verify(stopwatchItem).setActive(activeItem, false);
-		verify(droppedEntity).setItemStack(activeItem);
-		verify(stopwatchTask).cancelStopwatch(player);
-		verify(stopwatchTask, never()).breakStopwatch(any());
 	}
 
 	private InventoryClickEvent mockClickEvent(ItemStack clicked, ItemStack cursor, ClickType clickType) {

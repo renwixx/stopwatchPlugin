@@ -26,34 +26,41 @@ public class InventoryListener implements Listener {
 
 	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onInventoryClick(InventoryClickEvent event) {
-		if (event.getClickedInventory() == null)
-			return;
 		if (!(event.getWhoClicked() instanceof Player player))
 			return;
 
+		boolean hasClickedInventory = event.getClickedInventory() != null;
 		PlayerInventory inventory = player.getInventory();
-		ItemStack clicked = event.getCurrentItem();
+		ItemStack clicked = hasClickedInventory ? event.getCurrentItem() : null;
 		ItemStack cursor = event.getCursor();
-		boolean clickedIsActive = stopwatchItem.isActive(clicked);
+		boolean clickedIsActive = hasClickedInventory && stopwatchItem.isActive(clicked);
 		boolean cursorIsActive = stopwatchItem.isActive(cursor);
-		int hotbarSlot = event.getClick() == ClickType.NUMBER_KEY ? event.getHotbarButton() : -1;
+		int hotbarSlot = hasClickedInventory && event.getClick() == ClickType.NUMBER_KEY ? event.getHotbarButton() : -1;
 		ItemStack hotbarItem = hotbarSlot >= 0 ? inventory.getItem(hotbarSlot) : null;
 		boolean hotbarIsActive = hotbarSlot >= 0 && stopwatchItem.isActive(hotbarItem);
-		ItemStack offhandItem = event.getClick() == ClickType.SWAP_OFFHAND ? inventory.getItemInOffHand() : null;
-		boolean offhandIsActive = event.getClick() == ClickType.SWAP_OFFHAND && stopwatchItem.isActive(offhandItem);
+		ItemStack offhandItem = hasClickedInventory && event.getClick() == ClickType.SWAP_OFFHAND ? inventory.getItemInOffHand() : null;
+		boolean offhandIsActive = hasClickedInventory && event.getClick() == ClickType.SWAP_OFFHAND && stopwatchItem.isActive(offhandItem);
 
 		if (!clickedIsActive && !cursorIsActive && !hotbarIsActive && !offhandIsActive)
 			return;
 
 		if (!stopwatchTask.isDestroyOnBreak()) {
-			if (clickedIsActive)
+			if (clickedIsActive) {
 				stopwatchItem.setActive(clicked, false);
-			if (cursorIsActive)
+				event.setCurrentItem(clicked);
+			}
+			if (cursorIsActive) {
 				stopwatchItem.setActive(cursor, false);
-			if (hotbarIsActive)
+				event.getView().setCursor(cursor);
+			}
+			if (hotbarIsActive) {
 				stopwatchItem.setActive(hotbarItem, false);
-			if (offhandIsActive)
+				inventory.setItem(hotbarSlot, hotbarItem);
+			}
+			if (offhandIsActive) {
 				stopwatchItem.setActive(offhandItem, false);
+				inventory.setItemInOffHand(offhandItem);
+			}
 			stopwatchTask.cancelStopwatch(player);
 			return;
 		}
@@ -80,7 +87,16 @@ public class InventoryListener implements Listener {
 			return;
 
 		if (!stopwatchTask.isDestroyOnBreak()) {
-			stopwatchItem.setActive(oldCursor, false);
+			// getOldCursor() is a copy; reset the placed items and the remaining cursor copy.
+			for (ItemStack placed : event.getNewItems().values()) {
+				if (stopwatchItem.isActive(placed))
+					stopwatchItem.setActive(placed, false);
+			}
+			ItemStack cursor = event.getCursor();
+			if (stopwatchItem.isActive(cursor)) {
+				stopwatchItem.setActive(cursor, false);
+				event.setCursor(cursor);
+			}
 			stopwatchTask.cancelStopwatch(player);
 			return;
 		}
@@ -110,15 +126,24 @@ public class InventoryListener implements Listener {
 
 	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onPlayerSwapHandItems(PlayerSwapHandItemsEvent event) {
-		if (!stopwatchItem.isActive(event.getMainHandItem()) && !stopwatchItem.isActive(event.getOffHandItem()))
+		// Bukkit returns clones from getMainHandItem()/getOffHandItem(), so changes must be written back via setters.
+		ItemStack mainHand = event.getMainHandItem();
+		ItemStack offHand = event.getOffHandItem();
+		boolean mainActive = stopwatchItem.isActive(mainHand);
+		boolean offActive = stopwatchItem.isActive(offHand);
+		if (!mainActive && !offActive)
 			return;
 
 		Player player = event.getPlayer();
 		if (!stopwatchTask.isDestroyOnBreak()) {
-			if (stopwatchItem.isActive(event.getMainHandItem()))
-				stopwatchItem.setActive(event.getMainHandItem(), false);
-			if (stopwatchItem.isActive(event.getOffHandItem()))
-				stopwatchItem.setActive(event.getOffHandItem(), false);
+			if (mainActive) {
+				stopwatchItem.setActive(mainHand, false);
+				event.setMainHandItem(mainHand);
+			}
+			if (offActive) {
+				stopwatchItem.setActive(offHand, false);
+				event.setOffHandItem(offHand);
+			}
 			stopwatchTask.cancelStopwatch(player);
 			return;
 		}
@@ -135,6 +160,11 @@ public class InventoryListener implements Listener {
 
 	@EventHandler(priority = EventPriority.HIGH)
 	public void onPlayerDeath(PlayerDeathEvent event) {
+		if (event.getKeepInventory()) {
+			handleDeathWithKeepInventory(event.getEntity());
+			return;
+		}
+
 		if (!stopwatchTask.isDestroyOnBreak()) {
 			boolean resetAny = false;
 			for (ItemStack drop : event.getDrops()) {
@@ -150,6 +180,55 @@ public class InventoryListener implements Listener {
 
 		if (event.getDrops().removeIf(stopwatchItem::isActive))
 			stopwatchTask.breakStopwatch(event.getEntity());
+	}
+
+	private void handleDeathWithKeepInventory(Player player) {
+		PlayerInventory inventory = player.getInventory();
+		ItemStack[] contents = inventory.getContents();
+		boolean destroy = stopwatchTask.isDestroyOnBreak();
+		boolean foundActive = false;
+
+		for (int i = 0; i < contents.length; i++) {
+			if (!stopwatchItem.isActive(contents[i]))
+				continue;
+			foundActive = true;
+			if (destroy) {
+				inventory.setItem(i, null);
+			} else {
+				stopwatchItem.setActive(contents[i], false);
+				inventory.setItem(i, contents[i]);
+			}
+		}
+
+		ItemStack offHand = inventory.getItemInOffHand();
+		if (stopwatchItem.isActive(offHand)) {
+			foundActive = true;
+			if (destroy) {
+				inventory.setItemInOffHand(null);
+			} else {
+				stopwatchItem.setActive(offHand, false);
+				inventory.setItemInOffHand(offHand);
+			}
+		}
+
+		ItemStack cursor = player.getItemOnCursor();
+		if (stopwatchItem.isActive(cursor)) {
+			foundActive = true;
+			if (destroy) {
+				player.setItemOnCursor(null);
+			} else {
+				stopwatchItem.setActive(cursor, false);
+				player.setItemOnCursor(cursor);
+			}
+		}
+
+		if (!foundActive)
+			return;
+
+		if (destroy)
+			stopwatchTask.breakStopwatch(player);
+		else
+			stopwatchTask.cancelStopwatch(player);
 	}
 
 	@EventHandler
