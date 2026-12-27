@@ -2,16 +2,25 @@ package org.renwixx.stopwatch;
 
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.CraftItemEvent;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.Plugin;
+
+import java.lang.reflect.Method;
 
 public class StopwatchCraftListener implements Listener {
 
@@ -43,15 +52,88 @@ public class StopwatchCraftListener implements Listener {
 	@EventHandler
 	public void onPlayerJoin(PlayerJoinEvent event) {
 		Player player = event.getPlayer();
-		if (config.recipeEnabled() && player.hasPermission("stopwatch.craft") && !player.hasDiscoveredRecipe(recipeKey))
-			player.discoverRecipe(recipeKey);
-
+		syncRecipeDiscovery(player);
 		stopwatchItem.refreshInventory(player.getInventory(), localeManager, config, modelKey);
+	}
+
+	void syncRecipeDiscovery(Player player) {
+		if (canUseRecipe(player))
+			discoverIfAllowed(player);
+		else
+			undiscoverIfDisallowed(player);
+	}
+
+	void discoverIfAllowed(Player player) {
+		if (canUseRecipe(player) && !player.hasDiscoveredRecipe(recipeKey))
+			player.discoverRecipe(recipeKey);
+	}
+
+	void undiscoverIfDisallowed(Player player) {
+		if (!canUseRecipe(player) && player.hasDiscoveredRecipe(recipeKey))
+			player.undiscoverRecipe(recipeKey);
+	}
+
+	private boolean canUseRecipe(Player player) {
+		return config.recipeEnabled() && player.hasPermission("stopwatch.craft");
 	}
 
 	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onInventoryOpen(InventoryOpenEvent event) {
-		stopwatchItem.refreshInventory(event.getInventory(), localeManager, config, modelKey);
+		Inventory inventory = event.getInventory();
+		if (isRefreshableStorage(inventory))
+			stopwatchItem.refreshInventory(inventory, localeManager, config, modelKey);
+	}
+
+	static boolean isRefreshableStorage(Inventory inventory) {
+		if (inventory == null)
+			return false;
+		if (inventory.getType() == InventoryType.ENDER_CHEST) {
+			InventoryHolder holder = inventory.getHolder(false);
+			return holder == null || holder instanceof Player;
+		}
+
+		return inventory.getLocation() != null;
+	}
+
+	void registerCrafterGuard(Plugin plugin) {
+		registerCrafterGuard(plugin, "org.bukkit.event.block.CrafterCraftEvent");
+	}
+
+	@SuppressWarnings("unchecked")
+	void registerCrafterGuard(Plugin plugin, String eventClassName) {
+		try {
+			Class<?> rawClass = Class.forName(eventClassName);
+			if (!Event.class.isAssignableFrom(rawClass))
+				return;
+
+			Class<? extends Event> eventClass = (Class<? extends Event>) rawClass;
+			Method getResult = eventClass.getMethod("getResult");
+
+			plugin.getServer().getPluginManager().registerEvent(
+				eventClass,
+				this,
+				EventPriority.HIGHEST,
+				(listener, event) -> handleCrafterCraft(event, getResult),
+				plugin,
+				true
+			);
+		} catch (ClassNotFoundException ignored) {
+			// Minecraft < 1.21 does not include CrafterCraftEvent.
+		} catch (ReflectiveOperationException e) {
+			plugin.getLogger().warning("Failed to register CrafterCraftEvent guard: " + e.getMessage());
+		}
+	}
+
+	void handleCrafterCraft(Event event, Method getResult) {
+		if (!(event instanceof Cancellable cancellable))
+			return;
+
+		try {
+			Object result = getResult.invoke(event);
+			if (result instanceof ItemStack stack && stopwatchItem.isStopwatch(stack))
+				cancellable.setCancelled(true);
+		} catch (ReflectiveOperationException ignored) {
+		}
 	}
 
 	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -83,13 +165,13 @@ public class StopwatchCraftListener implements Listener {
 		event.getInventory().setResult(result);
 	}
 
-	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	@EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
 	public void onCraftItem(CraftItemEvent event) {
 		if (event.getRecipe() == null)
 			return;
 
-		ItemStack result = event.getRecipe().getResult();
-		if (!stopwatchItem.isStopwatch(result))
+		ItemStack recipeResult = event.getRecipe().getResult();
+		if (!stopwatchItem.isStopwatch(recipeResult))
 			return;
 
 		if (!config.recipeEnabled() || !event.getWhoClicked().hasPermission("stopwatch.craft")) {
@@ -97,11 +179,18 @@ public class StopwatchCraftListener implements Listener {
 			return;
 		}
 
+		if (event.getAction() == InventoryAction.NOTHING)
+			return;
+
 		if (!event.isShiftClick() || !(event.getWhoClicked() instanceof Player player))
 			return;
 
 		// Shift-craft copies one PrepareItemCraftEvent result multiple times, which would share one UUID and stack clocks.
 		CraftingInventory craftingInventory = event.getInventory();
+		ItemStack preparedResult = craftingInventory.getResult();
+		if (preparedResult == null || !stopwatchItem.isStopwatch(preparedResult))
+			return;
+
 		ItemStack[] matrix = craftingInventory.getMatrix();
 		int maxCrafts = countMaxCrafts(matrix);
 		if (maxCrafts <= 1)
@@ -118,12 +207,12 @@ public class StopwatchCraftListener implements Listener {
 		if (crafts >= maxCrafts) {
 			craftingInventory.setResult(null);
 		} else {
-			ItemStack nextResult = result.clone();
+			ItemStack nextResult = preparedResult.clone();
 			stopwatchItem.assignUniqueId(nextResult);
 			craftingInventory.setResult(nextResult);
 		}
 		for (int i = 0; i < crafts; i++) {
-			ItemStack copy = result.clone();
+			ItemStack copy = preparedResult.clone();
 			stopwatchItem.assignUniqueId(copy);
 			player.getInventory().addItem(copy);
 		}
