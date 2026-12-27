@@ -36,7 +36,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
 
 		this.localeManager = new LocaleManager(this, config);
-		this.soundManager = new StopwatchSoundManager(this, config.rpManager());
+		this.soundManager = new StopwatchSoundManager(this, config);
 		this.stopwatchTask = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
 		this.craftListener = new StopwatchCraftListener(stopwatchItem, localeManager, stopwatchRecipeKey, config, modelKey);
 
@@ -76,7 +76,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
 
 		localeManager.reload(config);
-		soundManager.setRpManager(config.rpManager());
+		soundManager.updateConfig(config);
 		stopwatchTask.updateConfig(config);
 		craftListener.updateConfig(config, modelKey);
 		createStopwatchRecipe(config, modelKey);
@@ -86,7 +86,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 	}
 
 	private void createStopwatchRecipe(PluginConfig config, NamespacedKey modelKey) {
-		if (Bukkit.getRecipe(stopwatchRecipeKey) != null)
+		if (!config.recipeEnabled() || Bukkit.getRecipe(stopwatchRecipeKey) != null)
 			return;
 
 		ItemStack item = stopwatchItem.create(localeManager, config, modelKey);

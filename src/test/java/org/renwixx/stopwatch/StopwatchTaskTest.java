@@ -77,12 +77,20 @@ class StopwatchTaskTest {
 		PluginConfig config = new PluginConfig(
 			PluginConfig.LocaleMode.AUTO,
 			"en",
-			Material.GOLD_BLOCK,
-			Material.IRON_BLOCK,
+			java.util.Set.of(Material.GOLD_BLOCK, Material.LAPIS_BLOCK),
+			java.util.Set.of(Material.IRON_BLOCK),
 			0,
+			true,
+			true,
 			2,
 			MESSAGE_RADIUS,
-			"minecraft"
+			"minecraft",
+			true,
+			0.25f,
+			8L,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
 		);
 		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
 		ItemStack stopwatch = mock(ItemStack.class);
@@ -223,12 +231,20 @@ class StopwatchTaskTest {
 		PluginConfig config = new PluginConfig(
 			PluginConfig.LocaleMode.AUTO,
 			"en",
-			Material.GOLD_BLOCK,
-			Material.IRON_BLOCK,
+			java.util.Set.of(Material.GOLD_BLOCK),
+			java.util.Set.of(Material.IRON_BLOCK),
 			1,
+			true,
+			true,
 			100,
 			MESSAGE_RADIUS,
-			"minecraft"
+			"minecraft",
+			true,
+			0.25f,
+			8L,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
 		);
 		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
 		ItemStack stopwatch = mock(ItemStack.class);
@@ -468,12 +484,20 @@ class StopwatchTaskTest {
 		PluginConfig config = new PluginConfig(
 			PluginConfig.LocaleMode.AUTO,
 			"en",
-			Material.DIAMOND_BLOCK,
-			Material.EMERALD_BLOCK,
+			java.util.Set.of(Material.DIAMOND_BLOCK),
+			java.util.Set.of(Material.EMERALD_BLOCK),
 			1,
+			true,
+			true,
 			updateFrequency,
 			messageRadius,
-			"minecraft"
+			"minecraft",
+			true,
+			0.25f,
+			8L,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
 		);
 
 		return new StopwatchTask(soundManager, localeManager, stopwatchItem, config);

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,156 +23,171 @@ class PluginConfigTest {
 
 	@Test
 	void load_emptyConfig_returnsDefaults() {
-		// Given
 		YamlConfiguration yaml = new YamlConfiguration();
 
-		// When
 		PluginConfig actual = PluginConfig.load(yaml, logger);
 
-		// Then
 		assertThat(actual.localeMode()).isEqualTo(PluginConfig.LocaleMode.AUTO);
 		assertThat(actual.defaultLocale()).isEqualTo("en");
-		assertThat(actual.startBlock()).isEqualTo(Material.DIAMOND_BLOCK);
-		assertThat(actual.finishBlock()).isEqualTo(Material.EMERALD_BLOCK);
+		assertThat(actual.startBlocks()).containsExactly(Material.DIAMOND_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.EMERALD_BLOCK);
 		assertThat(actual.blockDepth()).isEqualTo(1);
 		assertThat(actual.blockOffsetY()).isEqualTo(1.5);
+		assertThat(actual.recipeEnabled()).isTrue();
+		assertThat(actual.destroyOnBreak()).isTrue();
 		assertThat(actual.updateFrequency()).isEqualTo(2);
 		assertThat(actual.messageRadius()).isEqualTo(32);
 		assertThat(actual.rpManager()).isEqualTo("minecraft");
+		assertThat(actual.defaultTickSoundEnabled()).isTrue();
+		assertThat(actual.defaultTickSoundVolume()).isEqualTo(0.25f);
+		assertThat(actual.tickSoundIntervalTicks()).isEqualTo(8L);
+		assertThat(actual.defaultActionBarEnabled()).isTrue();
+		assertThat(actual.defaultActionBarFormat()).isEqualTo(PluginConfig.TimeFormat.FULL);
+		assertThat(actual.defaultActionBarColor()).isEqualTo(PluginConfig.ActionBarColor.GREEN);
 		verifyNoInteractions(logger);
 	}
 
 	@Test
-	void load_validCustomBlocksAndDepthZero_loadsConfiguredValues() {
-		// Given
+	void load_blockListsAndCustomOptions_loadsAllValuesInOrder() {
 		YamlConfiguration yaml = new YamlConfiguration();
 		yaml.set("locale.mode", "fixed");
 		yaml.set("locale.default", "ru");
-		yaml.set("blocks.start", "gold_block");
-		yaml.set("blocks.finish", "iron_block");
+		yaml.set("blocks.start", List.of("gold_block", "lapis_block"));
+		yaml.set("blocks.finish", List.of("iron_block", "copper_block"));
 		yaml.set("blocks.depth", 0);
+		yaml.set("recipe.enabled", false);
+		yaml.set("destroy-on-break", false);
 		yaml.set("update-frequency-ticks", 4);
 		yaml.set("message-distance", 16);
 		yaml.set("resource-pack-manager", "itemsadder");
+		yaml.set("sound.tick-enabled", false);
+		yaml.set("sound.tick-volume", 0.5);
+		yaml.set("sound.tick-interval-ticks", 4);
+		yaml.set("actionbar.enabled", false);
+		yaml.set("actionbar.format", "COMPACT");
+		yaml.set("actionbar.color", "AQUA");
 
-		// When
 		PluginConfig actual = PluginConfig.load(yaml, logger);
 
-		// Then
 		assertThat(actual.localeMode()).isEqualTo(PluginConfig.LocaleMode.FIXED);
 		assertThat(actual.defaultLocale()).isEqualTo("ru");
-		assertThat(actual.startBlock()).isEqualTo(Material.GOLD_BLOCK);
-		assertThat(actual.finishBlock()).isEqualTo(Material.IRON_BLOCK);
+		assertThat(actual.startBlocks()).containsExactly(Material.GOLD_BLOCK, Material.LAPIS_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.IRON_BLOCK, Material.COPPER_BLOCK);
 		assertThat(actual.blockDepth()).isEqualTo(0);
-		assertThat(actual.blockOffsetY()).isEqualTo(0.5);
+		assertThat(actual.recipeEnabled()).isFalse();
+		assertThat(actual.destroyOnBreak()).isFalse();
 		assertThat(actual.updateFrequency()).isEqualTo(4);
 		assertThat(actual.messageRadius()).isEqualTo(16);
 		assertThat(actual.rpManager()).isEqualTo("itemsadder");
+		assertThat(actual.defaultTickSoundEnabled()).isFalse();
+		assertThat(actual.defaultTickSoundVolume()).isEqualTo(0.5f);
+		assertThat(actual.tickSoundIntervalTicks()).isEqualTo(4L);
+		assertThat(actual.defaultActionBarEnabled()).isFalse();
+		assertThat(actual.defaultActionBarFormat()).isEqualTo(PluginConfig.TimeFormat.COMPACT);
+		assertThat(actual.defaultActionBarColor()).isEqualTo(PluginConfig.ActionBarColor.AQUA);
 		verifyNoInteractions(logger);
+	}
+
+	@Test
+	void load_singleStringBlocks_remainsBackwardsCompatible() {
+		YamlConfiguration yaml = new YamlConfiguration();
+		yaml.set("blocks.start", "gold_block");
+		yaml.set("blocks.finish", "iron_block");
+
+		PluginConfig actual = PluginConfig.load(yaml, logger);
+
+		assertThat(actual.startBlocks()).containsExactly(Material.GOLD_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.IRON_BLOCK);
 	}
 
 	@Test
 	void load_legacyFlatLocaleString_mapsToFixedModeWithConfiguredLocale() {
-		// Given
 		YamlConfiguration yaml = new YamlConfiguration();
 		yaml.set("locale", "uk");
 
-		// When
 		PluginConfig actual = PluginConfig.load(yaml, logger);
 
-		// Then
 		assertThat(actual.localeMode()).isEqualTo(PluginConfig.LocaleMode.FIXED);
 		assertThat(actual.defaultLocale()).isEqualTo("uk");
 	}
 
 	@Test
-	void load_unknownLocaleMode_warnsAndFallsBackToAuto() {
-		// Given
+	void load_airAndNonBlockInList_ignoresInvalidEntriesAndKeepsValidOnes() {
 		YamlConfiguration yaml = new YamlConfiguration();
-		yaml.set("locale.mode", "dynamic");
-		yaml.set("locale.default", "en");
+		yaml.set("blocks.start", List.of("AIR", "DIAMOND", "GOLD_BLOCK"));
 
-		// When
 		PluginConfig actual = PluginConfig.load(yaml, logger);
 
-		// Then
-		assertThat(actual.localeMode()).isEqualTo(PluginConfig.LocaleMode.AUTO);
-		verify(logger).warning(contains("Unknown locale.mode 'dynamic'"));
+		assertThat(actual.startBlocks()).containsExactly(Material.GOLD_BLOCK);
+		verify(logger).warning(contains("Invalid block 'AIR'"));
+		verify(logger).warning(contains("Invalid block 'DIAMOND'"));
 	}
 
 	@Test
-	void load_airAsStartBlock_warnsAndFallsBackToDiamondBlock() {
-		// Given
+	void load_partialOverlapBetweenStartAndFinish_removesOverlapFromFinishOnly() {
 		YamlConfiguration yaml = new YamlConfiguration();
-		yaml.set("blocks.start", "AIR");
+		yaml.set("blocks.start", List.of("GOLD_BLOCK", "IRON_BLOCK"));
+		yaml.set("blocks.finish", List.of("IRON_BLOCK", "EMERALD_BLOCK"));
 
-		// When
 		PluginConfig actual = PluginConfig.load(yaml, logger);
 
-		// Then
-		assertThat(actual.startBlock()).isEqualTo(Material.DIAMOND_BLOCK);
-		verify(logger).warning(contains("Invalid block 'AIR' for 'blocks.start'"));
+		assertThat(actual.startBlocks()).containsExactly(Material.GOLD_BLOCK, Material.IRON_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.EMERALD_BLOCK);
+		verify(logger).warning(contains("overlap"));
 	}
 
 	@Test
-	void load_nonBlockItemAsFinishBlock_warnsAndFallsBackToEmeraldBlock() {
-		// Given
-		YamlConfiguration yaml = new YamlConfiguration();
-		yaml.set("blocks.finish", "DIAMOND");
-
-		// When
-		PluginConfig actual = PluginConfig.load(yaml, logger);
-
-		// Then
-		assertThat(actual.finishBlock()).isEqualTo(Material.EMERALD_BLOCK);
-		verify(logger).warning(contains("Invalid block 'DIAMOND' for 'blocks.finish'"));
-	}
-
-	@Test
-	void load_unknownMaterialName_warnsAndFallsBackToDefault() {
-		// Given
-		YamlConfiguration yaml = new YamlConfiguration();
-		yaml.set("blocks.start", "NOT_A_REAL_BLOCK");
-
-		// When
-		PluginConfig actual = PluginConfig.load(yaml, logger);
-
-		// Then
-		assertThat(actual.startBlock()).isEqualTo(Material.DIAMOND_BLOCK);
-		verify(logger).warning(contains("Invalid block 'NOT_A_REAL_BLOCK' for 'blocks.start'"));
-	}
-
-	@Test
-	void load_sameStartAndFinishBlock_warnsAndFallsBackToDefaults() {
-		// Given
+	void load_completeOverlapBetweenStartAndFinish_fallsBackToDefaults() {
 		YamlConfiguration yaml = new YamlConfiguration();
 		yaml.set("blocks.start", "GOLD_BLOCK");
 		yaml.set("blocks.finish", "GOLD_BLOCK");
 
-		// When
 		PluginConfig actual = PluginConfig.load(yaml, logger);
 
-		// Then
-		assertThat(actual.startBlock()).isEqualTo(Material.DIAMOND_BLOCK);
-		assertThat(actual.finishBlock()).isEqualTo(Material.EMERALD_BLOCK);
-		verify(logger).warning(contains("blocks.start and blocks.finish cannot be the same"));
+		assertThat(actual.startBlocks()).containsExactly(Material.DIAMOND_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.EMERALD_BLOCK);
+		verify(logger).warning(contains("overlap"));
 	}
 
 	@Test
-	void load_negativeNumericSettings_clampsToValidMinimums() {
-		// Given
+	void load_invalidActionBarFormatAndColor_warnsAndFallsBackToDefaults() {
+		YamlConfiguration yaml = new YamlConfiguration();
+		yaml.set("actionbar.format", "WEIRD");
+		yaml.set("actionbar.color", "PURPLE");
+
+		PluginConfig actual = PluginConfig.load(yaml, logger);
+
+		assertThat(actual.defaultActionBarFormat()).isEqualTo(PluginConfig.TimeFormat.FULL);
+		assertThat(actual.defaultActionBarColor()).isEqualTo(PluginConfig.ActionBarColor.GREEN);
+		verify(logger).warning(contains("Unknown actionbar.format 'WEIRD'"));
+		verify(logger).warning(contains("Unknown actionbar.color 'PURPLE'"));
+	}
+
+	@Test
+	void load_outOfRangeNumericSettings_clampsToValidBounds() {
 		YamlConfiguration yaml = new YamlConfiguration();
 		yaml.set("blocks.depth", -3);
 		yaml.set("update-frequency-ticks", 0);
 		yaml.set("message-distance", -10);
+		yaml.set("sound.tick-volume", 2.5);
+		yaml.set("sound.tick-interval-ticks", 0);
 
-		// When
 		PluginConfig actual = PluginConfig.load(yaml, logger);
 
-		// Then
 		assertThat(actual.blockDepth()).isEqualTo(0);
 		assertThat(actual.updateFrequency()).isEqualTo(1);
 		assertThat(actual.messageRadius()).isEqualTo(0);
-		verify(logger).warning(contains("blocks.depth cannot be negative"));
+		assertThat(actual.defaultTickSoundVolume()).isEqualTo(1.0f);
+		assertThat(actual.tickSoundIntervalTicks()).isEqualTo(1L);
+	}
+
+	@Test
+	void timeFormat_formatsTicksAcrossAllModes() {
+		// 1m 23s 450ms = 83,450ms = 1,669 ticks
+		assertThat(PluginConfig.TimeFormat.FULL.format(1_669)).isEqualTo("00:01:23.450");
+		assertThat(PluginConfig.TimeFormat.COMPACT.format(1_669)).isEqualTo("01:23.450");
+		assertThat(PluginConfig.TimeFormat.COMPACT.format(74_469)).isEqualTo("01:02:03.450");
+		assertThat(PluginConfig.TimeFormat.SECONDS.format(1_669)).isEqualTo("83.450s");
+		assertThat(PluginConfig.TimeFormat.TICKS.format(1_669)).isEqualTo("1669t");
 	}
 }

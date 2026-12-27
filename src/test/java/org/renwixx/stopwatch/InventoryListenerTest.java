@@ -53,6 +53,7 @@ class InventoryListenerTest {
 	@BeforeEach
 	void setUp() {
 		listener = new InventoryListener(stopwatchItem, stopwatchTask);
+		org.mockito.Mockito.lenient().when(stopwatchTask.isDestroyOnBreak()).thenReturn(true);
 	}
 
 	@Test
@@ -359,6 +360,49 @@ class InventoryListenerTest {
 
 		// Then
 		verify(stopwatchTask).resetPlayer(player);
+	}
+
+	@Test
+	void onInventoryClick_destroyOnBreakFalse_resetsItemToIdleAndCancelsTimerWithoutDestroying() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack activeStopwatch = mock(ItemStack.class);
+		InventoryClickEvent event = mockClickEvent(activeStopwatch, null, ClickType.LEFT);
+		when(stopwatchItem.isActive(activeStopwatch)).thenReturn(true);
+		when(stopwatchItem.isActive(null)).thenReturn(false);
+
+		// When
+		listener.onInventoryClick(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+		verify(event, never()).setCurrentItem(null);
+		verify(stopwatchItem).setActive(activeStopwatch, false);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
+	}
+
+	@Test
+	void onPlayerDrop_destroyOnBreakFalse_resetsDroppedItemWithoutDeletingDrop() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack activeItem = mock(ItemStack.class);
+		Item droppedEntity = mock(Item.class);
+		when(droppedEntity.getItemStack()).thenReturn(activeItem);
+		when(stopwatchItem.isActive(activeItem)).thenReturn(true);
+		PlayerDropItemEvent event = mock(PlayerDropItemEvent.class);
+		when(event.getItemDrop()).thenReturn(droppedEntity);
+		when(event.getPlayer()).thenReturn(player);
+
+		// When
+		listener.onPlayerDrop(event);
+
+		// Then
+		verify(droppedEntity, never()).remove();
+		verify(stopwatchItem).setActive(activeItem, false);
+		verify(droppedEntity).setItemStack(activeItem);
+		verify(stopwatchTask).cancelStopwatch(player);
+		verify(stopwatchTask, never()).breakStopwatch(any());
 	}
 
 	private InventoryClickEvent mockClickEvent(ItemStack clicked, ItemStack cursor, ClickType clickType) {

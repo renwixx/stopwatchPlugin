@@ -13,17 +13,30 @@ import java.util.UUID;
 public class StopwatchSoundManager {
 
 	private static final SoundCategory SOUND_CATEGORY = SoundCategory.MASTER;
-	private static final float VOLUME = 0.25f;
 	private static final float PITCH = 1.0f;
-	private static final long INTERVAL_TICKS = 8L;
 
 	private final JavaPlugin plugin;
 	private final Map<UUID, BukkitTask> activeTasks = new HashMap<>();
 	private String tickSound;
+	private boolean defaultEnabled = true;
+	private float defaultVolume = 0.25f;
+	private long intervalTicks = 8L;
 
 	public StopwatchSoundManager(JavaPlugin plugin, String rpManager) {
 		this.plugin = plugin;
 		setRpManager(rpManager);
+	}
+
+	public StopwatchSoundManager(JavaPlugin plugin, PluginConfig config) {
+		this.plugin = plugin;
+		updateConfig(config);
+	}
+
+	public void updateConfig(PluginConfig config) {
+		setRpManager(config.rpManager());
+		this.defaultEnabled = config.defaultTickSoundEnabled();
+		this.defaultVolume = config.defaultTickSoundVolume();
+		this.intervalTicks = config.tickSoundIntervalTicks();
 	}
 
 	public void setRpManager(String rpManager) {
@@ -38,21 +51,25 @@ public class StopwatchSoundManager {
 	}
 
 	public void startTicking(Player player) {
+		startTicking(player, defaultEnabled, defaultVolume);
+	}
+
+	public void startTicking(Player player, boolean enabled, float volume) {
 		stopTicking(player);
-		if (!player.isOnline())
+		if (!enabled || volume <= 0f || !player.isOnline())
 			return;
 
 		BukkitTask[] taskRef = new BukkitTask[1];
 		BukkitTask task = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
 			if (player.isOnline()) {
-				player.playSound(player.getLocation(), tickSound, SOUND_CATEGORY, VOLUME, PITCH);
+				player.playSound(player.getLocation(), tickSound, SOUND_CATEGORY, volume, PITCH);
 			} else {
 				BukkitTask removed = activeTasks.remove(player.getUniqueId());
 				BukkitTask toCancel = removed != null ? removed : taskRef[0];
 				if (toCancel != null)
 					toCancel.cancel();
 			}
-		}, 0L, INTERVAL_TICKS);
+		}, 0L, intervalTicks);
 
 		taskRef[0] = task;
 		activeTasks.put(player.getUniqueId(), task);

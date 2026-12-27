@@ -50,16 +50,7 @@ class StopwatchCraftListenerTest {
 
 	@BeforeEach
 	void setUp() {
-		config = new PluginConfig(
-			PluginConfig.LocaleMode.AUTO,
-			"en",
-			Material.DIAMOND_BLOCK,
-			Material.EMERALD_BLOCK,
-			1,
-			2,
-			32,
-			"minecraft"
-		);
+		config = PluginConfig.defaults();
 		listener = new StopwatchCraftListener(stopwatchItem, localeManager, RECIPE_KEY, config, MODEL_KEY);
 	}
 
@@ -99,12 +90,20 @@ class StopwatchCraftListenerTest {
 		PluginConfig updatedConfig = new PluginConfig(
 			PluginConfig.LocaleMode.AUTO,
 			"ru",
-			Material.GOLD_BLOCK,
-			Material.IRON_BLOCK,
+			java.util.Set.of(Material.GOLD_BLOCK),
+			java.util.Set.of(Material.IRON_BLOCK),
 			0,
+			true,
+			true,
 			2,
 			32,
-			"custom"
+			"custom",
+			true,
+			0.25f,
+			8L,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
 		);
 		NamespacedKey updatedModelKey = NamespacedKey.fromString("custom:stopwatch");
 		listener.updateConfig(updatedConfig, updatedModelKey);

@@ -1,7 +1,6 @@
 package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -23,7 +22,6 @@ import java.util.function.Function;
 
 public class StopwatchTask implements Runnable {
 
-	// String keys stay compatible across 1.17.1-1.21.4+ (Sound changed from enum to interface in 1.21.3).
 	static final String START_STOP_SOUND = "minecraft:block.note_block.hat";
 	static final String BREAK_SOUND = "minecraft:entity.item.break";
 
@@ -33,11 +31,7 @@ public class StopwatchTask implements Runnable {
 	private final LocaleManager localeManager;
 	private final StopwatchItem stopwatchItem;
 
-	private int updateFrequency;
-	private int messageRadius;
-	private Material startBlock;
-	private Material finishBlock;
-	private double blockOffsetY;
+	private PluginConfig config;
 
 	public StopwatchTask(
 		StopwatchSoundManager soundManager,
@@ -48,15 +42,15 @@ public class StopwatchTask implements Runnable {
 		this.soundManager = soundManager;
 		this.localeManager = localeManager;
 		this.stopwatchItem = stopwatchItem;
-		updateConfig(config);
+		this.config = config;
 	}
 
 	public void updateConfig(PluginConfig config) {
-		this.updateFrequency = config.updateFrequency();
-		this.messageRadius = config.messageRadius();
-		this.startBlock = config.startBlock();
-		this.finishBlock = config.finishBlock();
-		this.blockOffsetY = config.blockOffsetY();
+		this.config = config;
+	}
+
+	public boolean isDestroyOnBreak() {
+		return config.destroyOnBreak();
 	}
 
 	@Override
@@ -71,12 +65,12 @@ public class StopwatchTask implements Runnable {
 					handleExtraFinish(player);
 					continue;
 				}
-				Block blockBelow = player.getLocation().subtract(0, blockOffsetY, 0).getBlock();
-				if (blockBelow.getType() == finishBlock)
+				Block blockBelow = player.getLocation().subtract(0, config.blockOffsetY(), 0).getBlock();
+				if (config.finishBlocks().contains(blockBelow.getType()))
 					handleFinish(player, mainHand);
 			} else if (stopwatchItem.isStopwatch(mainHand) && !stopwatchItem.isActive(mainHand)) {
-				Block blockBelow = player.getLocation().subtract(0, blockOffsetY, 0).getBlock();
-				if (blockBelow.getType() == startBlock)
+				Block blockBelow = player.getLocation().subtract(0, config.blockOffsetY(), 0).getBlock();
+				if (config.startBlocks().contains(blockBelow.getType()))
 					handleStart(player, mainHand);
 			}
 		}
@@ -99,31 +93,18 @@ public class StopwatchTask implements Runnable {
 
 	public void breakStopwatch(Player player) {
 		playBreakEffects(player);
+		stopTimerAndBroadcast(player, "stopwatch.broke");
+	}
 
-		if (activeTimers.remove(player.getUniqueId())) {
-			playerTicks.remove(player.getUniqueId());
-			soundManager.stopTicking(player);
-
-			Map<String, Component> placeholders = Map.of("%player_name%", player.displayName());
-			broadcastMessage(player, recipient -> localeManager.getComponent(recipient, "stopwatch.broke", placeholders));
-		}
+	public void cancelStopwatch(Player player) {
+		stopTimerAndBroadcast(player, "stopwatch.broke");
 	}
 
 	public void resetPlayer(Player player) {
 		activeTimers.remove(player.getUniqueId());
 		playerTicks.remove(player.getUniqueId());
 		soundManager.stopTicking(player);
-
-		PlayerInventory inventory = player.getInventory();
-		ItemStack[] contents = inventory.getContents();
-		for (int i = 0; i < contents.length; i++) {
-			if (stopwatchItem.isActive(contents[i]))
-				stopwatchItem.setActive(contents[i], false);
-		}
-
-		ItemStack offHand = inventory.getItemInOffHand();
-		if (stopwatchItem.isActive(offHand))
-			stopwatchItem.setActive(offHand, false);
+		resetActiveItemsInInventory(player);
 	}
 
 	public void stopAll() {
@@ -139,27 +120,36 @@ public class StopwatchTask implements Runnable {
 	}
 
 	static String formatTime(int ticks) {
-		long totalMillis = (long) ticks * 50;
-		long hours = totalMillis / 3_600_000;
-		long minutes = (totalMillis % 3_600_000) / 60_000;
-		long seconds = (totalMillis % 60_000) / 1_000;
-		long millis = totalMillis % 1_000;
+		return PluginConfig.TimeFormat.FULL.format(ticks);
+	}
 
-		return String.format("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis);
+	private void stopTimerAndBroadcast(Player player, String messageKey) {
+		if (!activeTimers.remove(player.getUniqueId()))
+			return;
+
+		playerTicks.remove(player.getUniqueId());
+		soundManager.stopTicking(player);
+
+		Map<String, Component> placeholders = Map.of("%player_name%", player.displayName());
+		broadcastMessage(player, recipient -> localeManager.getComponent(recipient, messageKey, placeholders));
 	}
 
 	private void tick(Player player) {
 		int ticks = playerTicks.getOrDefault(player.getUniqueId(), 0) + 1;
 		playerTicks.put(player.getUniqueId(), ticks);
 
-		if (ticks % updateFrequency == 0) {
-			Component timeComponent = Component.text(formatTime(ticks), NamedTextColor.GREEN);
+		if (ticks % config.updateFrequency() == 0 && config.defaultActionBarEnabled()) {
+			Component timeComponent = Component.text(
+				config.defaultActionBarFormat().format(ticks),
+				config.defaultActionBarColor().textColor()
+			);
 			player.sendActionBar(timeComponent);
 		}
 	}
 
 	private void broadcastMessage(Player centerPlayer, Function<Player, Component> messageForRecipient) {
 		centerPlayer.sendMessage(messageForRecipient.apply(centerPlayer));
+		int messageRadius = config.messageRadius();
 		if (messageRadius <= 0)
 			return;
 
@@ -201,6 +191,12 @@ public class StopwatchTask implements Runnable {
 	}
 
 	private void handleExtraFinish(Player player) {
+		if (!config.destroyOnBreak()) {
+			resetActiveItemsInInventory(player);
+			cancelStopwatch(player);
+			return;
+		}
+
 		PlayerInventory inventory = player.getInventory();
 		ItemStack[] contents = inventory.getContents();
 		for (int i = 0; i < contents.length; i++) {
@@ -212,6 +208,19 @@ public class StopwatchTask implements Runnable {
 			inventory.setItemInOffHand(null);
 
 		breakStopwatch(player);
+	}
+
+	private void resetActiveItemsInInventory(Player player) {
+		PlayerInventory inventory = player.getInventory();
+		ItemStack[] contents = inventory.getContents();
+		for (int i = 0; i < contents.length; i++) {
+			if (stopwatchItem.isActive(contents[i]))
+				stopwatchItem.setActive(contents[i], false);
+		}
+
+		ItemStack offHand = inventory.getItemInOffHand();
+		if (stopwatchItem.isActive(offHand))
+			stopwatchItem.setActive(offHand, false);
 	}
 
 	private void playBreakEffects(Player player) {

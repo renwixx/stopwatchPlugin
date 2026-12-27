@@ -11,12 +11,14 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.lang.reflect.Method;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 public class StopwatchItem {
 
@@ -115,11 +117,11 @@ public class StopwatchItem {
 
 		Component startLine = localeManager.getComponent(
 			"lore.text-2",
-			Map.of("%start_block%", blockTranslation(config.startBlock()))
+			Map.of("%start_block%", blocksTranslation(config.startBlocks()))
 		);
 		Component finishLine = localeManager.getComponent(
 			"lore.text-3",
-			Map.of("%finish_block%", blockTranslation(config.finishBlock()))
+			Map.of("%finish_block%", blocksTranslation(config.finishBlocks()))
 		);
 
 		return List.of(
@@ -141,8 +143,11 @@ public class StopwatchItem {
 			localeManager.getString("lore.text-4")
 		);
 
-		return config.startBlock().name()
-			+ ":" + config.finishBlock().name()
+		String startNames = config.startBlocks().stream().map(Material::name).collect(Collectors.joining(","));
+		String finishNames = config.finishBlocks().stream().map(Material::name).collect(Collectors.joining(","));
+
+		return startNames
+			+ ":" + finishNames
 			+ ":" + config.blockDepth()
 			+ ":" + config.defaultLocale()
 			+ ":" + (modelKey == null ? "" : modelKey)
@@ -199,6 +204,19 @@ public class StopwatchItem {
 
 		meta.getPersistentDataContainer().set(uniqueIdKey, PersistentDataType.STRING, UUID.randomUUID().toString());
 		item.setItemMeta(meta);
+	}
+
+	static Component blocksTranslation(Collection<Material> blocks) {
+		Component result = Component.empty();
+		boolean first = true;
+		for (Material block : blocks) {
+			if (!first)
+				result = result.append(Component.text(", "));
+			result = result.append(blockTranslation(block));
+			first = false;
+		}
+
+		return result;
 	}
 
 	static Component blockTranslation(Material block) {

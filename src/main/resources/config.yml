@@ -7,14 +7,24 @@ locale:
   default: en
 
 # Blocks that start and stop the stopwatch.
-# Use standard Bukkit Material names (e.g. DIAMOND_BLOCK, GOLD_BLOCK, EMERALD_BLOCK).
+# Accepts either a single Material name or a list of Material names.
 blocks:
-  start: DIAMOND_BLOCK
-  finish: EMERALD_BLOCK
+  start:
+    - DIAMOND_BLOCK
+  finish:
+    - EMERALD_BLOCK
   # How many blocks below the player's feet to check:
   # 0 = the block the player is standing directly on
   # 1 = 1 block beneath the floor (default)
   depth: 1
+
+# Enable or disable the built-in crafting recipe.
+recipe:
+  enabled: true
+
+# If true, moving/dropping/unequipping an active stopwatch destroys the item.
+# If false, the timer stops and the stopwatch resets to idle without losing the item.
+destroy-on-break: true
 
 # How often (in ticks) to update the time on the action bar.
 # 1 = every tick (maximum smoothness, slightly more load)
@@ -29,3 +39,17 @@ message-distance: 32
 # What ResourcePack manager do you use? Paste their prefix here.
 # "minecraft:" -> "minecraft". This is default vanilla RP manager.
 resource-pack-manager: "minecraft"
+
+# Default ticking sound settings (players can customize these in /stopwatch menu).
+sound:
+  tick-enabled: true
+  tick-volume: 0.25
+  tick-interval-ticks: 8
+
+# Default ActionBar settings (players can customize these in /stopwatch menu).
+actionbar:
+  enabled: true
+  # Available formats: FULL (00:01:23.450), COMPACT (01:23.450), SECONDS (83.450s), TICKS (1669t)
+  format: FULL
+  # Available colors: GREEN, AQUA, YELLOW, GOLD, WHITE, RED
+  color: GREEN

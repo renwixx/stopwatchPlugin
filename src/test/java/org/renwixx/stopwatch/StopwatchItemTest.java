@@ -396,7 +396,24 @@ class StopwatchItemTest {
 	}
 
 	private PluginConfig configWith(Material start, Material finish, int depth) {
-		return new PluginConfig(PluginConfig.LocaleMode.AUTO, "en", start, finish, depth, 2, 32, "minecraft");
+		return new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"en",
+			java.util.Set.of(start),
+			java.util.Set.of(finish),
+			depth,
+			true,
+			true,
+			2,
+			32,
+			"minecraft",
+			true,
+			0.25f,
+			8L,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
+		);
 	}
 
 	private void stubLoreLocaleStrings(String name) {

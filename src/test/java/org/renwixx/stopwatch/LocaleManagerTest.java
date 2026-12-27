@@ -209,12 +209,20 @@ class LocaleManagerTest {
 		return new PluginConfig(
 			mode,
 			defaultLocale,
-			Material.DIAMOND_BLOCK,
-			Material.EMERALD_BLOCK,
+			java.util.Set.of(Material.DIAMOND_BLOCK),
+			java.util.Set.of(Material.EMERALD_BLOCK),
 			1,
+			true,
+			true,
 			2,
 			32,
-			"minecraft"
+			"minecraft",
+			true,
+			0.25f,
+			8L,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
 		);
 	}
 
