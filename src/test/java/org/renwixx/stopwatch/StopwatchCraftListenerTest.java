@@ -1,12 +1,19 @@
 package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.Component;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.Recipe;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,24 +31,43 @@ import static org.mockito.Mockito.when;
 class StopwatchCraftListenerTest {
 
 	private static final NamespacedKey RECIPE_KEY = NamespacedKey.fromString("stopwatch:stopwatch_recipe");
+	private static final NamespacedKey MODEL_KEY = NamespacedKey.minecraft("stopwatch");
 
 	@Mock
 	private StopwatchItem stopwatchItem;
 
 	@Mock
+	private LocaleManager localeManager;
+
+	@Mock
 	private Player player;
 
+	@Mock
+	private PlayerInventory playerInventory;
+
+	private PluginConfig config;
 	private StopwatchCraftListener listener;
 
 	@BeforeEach
 	void setUp() {
-		listener = new StopwatchCraftListener(stopwatchItem, RECIPE_KEY);
+		config = new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"en",
+			Material.DIAMOND_BLOCK,
+			Material.EMERALD_BLOCK,
+			1,
+			2,
+			32,
+			"minecraft"
+		);
+		listener = new StopwatchCraftListener(stopwatchItem, localeManager, RECIPE_KEY, config, MODEL_KEY);
 	}
 
 	@Test
-	void onPlayerJoin_recipeNotDiscovered_discoversStopwatchRecipe() {
+	void onPlayerJoin_recipeNotDiscovered_discoversRecipeAndRefreshesInventory() {
 		// Given
 		when(player.hasDiscoveredRecipe(RECIPE_KEY)).thenReturn(false);
+		when(player.getInventory()).thenReturn(playerInventory);
 		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
 
 		// When
@@ -49,12 +75,14 @@ class StopwatchCraftListenerTest {
 
 		// Then
 		verify(player).discoverRecipe(RECIPE_KEY);
+		verify(stopwatchItem).refreshInventory(playerInventory, localeManager, config, MODEL_KEY);
 	}
 
 	@Test
-	void onPlayerJoin_recipeAlreadyDiscovered_doesNotDiscoverAgain() {
+	void onPlayerJoin_recipeAlreadyDiscovered_refreshesInventoryWithoutDiscoveringAgain() {
 		// Given
 		when(player.hasDiscoveredRecipe(RECIPE_KEY)).thenReturn(true);
+		when(player.getInventory()).thenReturn(playerInventory);
 		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
 
 		// When
@@ -62,25 +90,78 @@ class StopwatchCraftListenerTest {
 
 		// Then
 		verify(player, never()).discoverRecipe(any());
+		verify(stopwatchItem).refreshInventory(playerInventory, localeManager, config, MODEL_KEY);
+	}
+
+	@Test
+	void onInventoryOpen_chestOpened_refreshesOpenedInventoryWithCurrentConfig() {
+		// Given
+		PluginConfig updatedConfig = new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"ru",
+			Material.GOLD_BLOCK,
+			Material.IRON_BLOCK,
+			0,
+			2,
+			32,
+			"custom"
+		);
+		NamespacedKey updatedModelKey = NamespacedKey.fromString("custom:stopwatch");
+		listener.updateConfig(updatedConfig, updatedModelKey);
+
+		Inventory chest = mock(Inventory.class);
+		InventoryOpenEvent event = mock(InventoryOpenEvent.class);
+		when(event.getInventory()).thenReturn(chest);
+
+		// When
+		listener.onInventoryOpen(event);
+
+		// Then
+		verify(stopwatchItem).refreshInventory(chest, localeManager, updatedConfig, updatedModelKey);
+	}
+
+	@Test
+	void onEntityPickupItem_playerPicksUpItem_refreshesItemIfOutdated() {
+		// Given
+		ItemStack pickedStack = mock(ItemStack.class);
+		Item itemEntity = mock(Item.class);
+		when(itemEntity.getItemStack()).thenReturn(pickedStack);
+		EntityPickupItemEvent event = new EntityPickupItemEvent(player, itemEntity, 0);
+
+		// When
+		listener.onEntityPickupItem(event);
+
+		// Then
+		verify(stopwatchItem).refreshIfOutdated(pickedStack, localeManager, config, MODEL_KEY);
+	}
+
+	@Test
+	void onEntityPickupItem_nonPlayerEntityPicksUpItem_doesNothing() {
+		// Given
+		LivingEntity zombie = mock(LivingEntity.class);
+		Item itemEntity = mock(Item.class);
+		EntityPickupItemEvent event = new EntityPickupItemEvent(zombie, itemEntity, 0);
+
+		// When
+		listener.onEntityPickupItem(event);
+
+		// Then
+		verify(stopwatchItem, never()).refreshIfOutdated(any(), any(), any(), any());
 	}
 
 	@Test
 	void onPrepareCraft_nullRecipe_doesNothing() {
-		// Given
 		PrepareItemCraftEvent event = mock(PrepareItemCraftEvent.class);
 		when(event.getRecipe()).thenReturn(null);
 
-		// When
 		listener.onPrepareCraft(event);
 
-		// Then
 		verify(stopwatchItem, never()).isStopwatch(any());
 		verify(event, never()).getInventory();
 	}
 
 	@Test
 	void onPrepareCraft_nonStopwatchRecipe_doesNotModifyResult() {
-		// Given
 		ItemStack result = mock(ItemStack.class);
 		Recipe recipe = mock(Recipe.class);
 		when(recipe.getResult()).thenReturn(result);
@@ -88,17 +169,14 @@ class StopwatchCraftListenerTest {
 		PrepareItemCraftEvent event = mock(PrepareItemCraftEvent.class);
 		when(event.getRecipe()).thenReturn(recipe);
 
-		// When
 		listener.onPrepareCraft(event);
 
-		// Then
 		verify(stopwatchItem, never()).assignUniqueId(any());
 		verify(event, never()).getInventory();
 	}
 
 	@Test
 	void onPrepareCraft_stopwatchRecipe_assignsUniqueIdAndUpdatesResult() {
-		// Given
 		ItemStack result = mock(ItemStack.class);
 		Recipe recipe = mock(Recipe.class);
 		CraftingInventory craftingInventory = mock(CraftingInventory.class);
@@ -108,10 +186,8 @@ class StopwatchCraftListenerTest {
 		when(event.getRecipe()).thenReturn(recipe);
 		when(event.getInventory()).thenReturn(craftingInventory);
 
-		// When
 		listener.onPrepareCraft(event);
 
-		// Then
 		verify(stopwatchItem).assignUniqueId(result);
 		verify(craftingInventory).setResult(result);
 	}

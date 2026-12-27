@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -15,6 +16,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 	private LocaleManager localeManager;
 	private StopwatchItem stopwatchItem;
 	private StopwatchTask stopwatchTask;
+	private StopwatchCraftListener craftListener;
 	private BukkitTask scheduledTask;
 	private NamespacedKey stopwatchRecipeKey;
 
@@ -26,16 +28,20 @@ public final class StopwatchPlugin extends JavaPlugin {
 		this.stopwatchItem = new StopwatchItem(
 			new NamespacedKey(this, "is_stopwatch"),
 			new NamespacedKey(this, "is_active"),
-			new NamespacedKey(this, "stopwatch_unique_id")
+			new NamespacedKey(this, "stopwatch_unique_id"),
+			new NamespacedKey(this, "lore_sig")
 		);
 
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
+		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
+
 		this.localeManager = new LocaleManager(this, config);
 		this.soundManager = new StopwatchSoundManager(this, config.rpManager());
 		this.stopwatchTask = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
+		this.craftListener = new StopwatchCraftListener(stopwatchItem, localeManager, stopwatchRecipeKey, config, modelKey);
 
 		getServer().getPluginManager().registerEvents(new InventoryListener(stopwatchItem, stopwatchTask), this);
-		getServer().getPluginManager().registerEvents(new StopwatchCraftListener(stopwatchItem, stopwatchRecipeKey), this);
+		getServer().getPluginManager().registerEvents(craftListener, this);
 
 		PluginCommand command = getCommand("stopwatch");
 		if (command != null) {
@@ -44,7 +50,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 			command.setTabCompleter(handler);
 		}
 
-		createStopwatchRecipe(config);
+		createStopwatchRecipe(config, modelKey);
 		this.scheduledTask = getServer().getScheduler().runTaskTimer(this, stopwatchTask, 0L, 1L);
 
 		getLogger().info("Stopwatch plugin by Renwixx & Vahgard has been enabled!");
@@ -67,17 +73,22 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 		reloadConfig();
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
+		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
+
 		localeManager.reload(config);
 		soundManager.setRpManager(config.rpManager());
 		stopwatchTask.updateConfig(config);
-		createStopwatchRecipe(config);
+		craftListener.updateConfig(config, modelKey);
+		createStopwatchRecipe(config, modelKey);
+
+		for (Player player : Bukkit.getOnlinePlayers())
+			stopwatchItem.refreshInventory(player.getInventory(), localeManager, config, modelKey);
 	}
 
-	private void createStopwatchRecipe(PluginConfig config) {
+	private void createStopwatchRecipe(PluginConfig config, NamespacedKey modelKey) {
 		if (Bukkit.getRecipe(stopwatchRecipeKey) != null)
 			return;
 
-		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
 		ItemStack item = stopwatchItem.create(localeManager, config, modelKey);
 
 		ShapedRecipe recipe = new ShapedRecipe(stopwatchRecipeKey, item);

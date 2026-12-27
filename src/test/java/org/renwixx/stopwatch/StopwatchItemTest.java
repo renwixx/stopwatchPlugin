@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -23,9 +24,12 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -35,6 +39,8 @@ class StopwatchItemTest {
 	private static final NamespacedKey ID_KEY = NamespacedKey.fromString("stopwatch:is_stopwatch");
 	private static final NamespacedKey ACTIVE_KEY = NamespacedKey.fromString("stopwatch:is_active");
 	private static final NamespacedKey UNIQUE_ID_KEY = NamespacedKey.fromString("stopwatch:stopwatch_unique_id");
+	private static final NamespacedKey LORE_SIG_KEY = NamespacedKey.fromString("stopwatch:lore_sig");
+	private static final NamespacedKey MODEL_KEY = NamespacedKey.minecraft("stopwatch");
 
 	@Mock
 	private Logger logger;
@@ -46,22 +52,13 @@ class StopwatchItemTest {
 
 	@BeforeEach
 	void setUp() {
-		stopwatchItem = new StopwatchItem(ID_KEY, ACTIVE_KEY, UNIQUE_ID_KEY);
+		stopwatchItem = new StopwatchItem(ID_KEY, ACTIVE_KEY, UNIQUE_ID_KEY, LORE_SIG_KEY);
 	}
 
 	@Test
 	void buildLore_customBlocksAndDepthOne_usesTranslatableBlockComponentsAndDepthLine() {
 		// Given
-		PluginConfig config = new PluginConfig(
-			PluginConfig.LocaleMode.AUTO,
-			"en",
-			Material.GOLD_BLOCK,
-			Material.IRON_BLOCK,
-			1,
-			2,
-			32,
-			"minecraft"
-		);
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
 		when(localeManager.getComponent(eq("lore.text-1"), anyMap()))
 			.thenAnswer(inv -> {
 				Map<String, Component> map = inv.getArgument(1);
@@ -96,16 +93,7 @@ class StopwatchItemTest {
 	@Test
 	void buildLore_depthZero_usesDirectStandingLoreKey() {
 		// Given
-		PluginConfig config = new PluginConfig(
-			PluginConfig.LocaleMode.AUTO,
-			"en",
-			Material.DIAMOND_BLOCK,
-			Material.EMERALD_BLOCK,
-			0,
-			2,
-			32,
-			"minecraft"
-		);
+		PluginConfig config = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 0);
 		when(localeManager.getComponent("lore.text-1-direct")).thenReturn(Component.text("Standing directly on:"));
 		when(localeManager.getComponent(eq("lore.text-2"), anyMap())).thenReturn(Component.text("start"));
 		when(localeManager.getComponent(eq("lore.text-3"), anyMap())).thenReturn(Component.text("finish"));
@@ -119,37 +107,157 @@ class StopwatchItemTest {
 	}
 
 	@Test
-	void applyMeta_validConfig_setsComponentNameLoreModelDataAndPdcKeys() {
+	void applyMeta_validConfig_setsComponentNameLoreModelDataPdcKeysAndSignature() {
 		// Given
-		PluginConfig config = new PluginConfig(
-			PluginConfig.LocaleMode.AUTO,
-			"en",
-			Material.DIAMOND_BLOCK,
-			Material.EMERALD_BLOCK,
-			1,
-			2,
-			32,
-			"minecraft"
-		);
+		PluginConfig config = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 1);
 		ItemMeta meta = mock(ItemMeta.class);
 		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
 		when(meta.getPersistentDataContainer()).thenReturn(pdc);
-		when(localeManager.getComponent("lore.name")).thenReturn(Component.text("Stopwatch"));
-		when(localeManager.getComponent(eq("lore.text-1"), anyMap())).thenReturn(Component.text("depth"));
-		when(localeManager.getComponent(eq("lore.text-2"), anyMap())).thenReturn(Component.text("start"));
-		when(localeManager.getComponent(eq("lore.text-3"), anyMap())).thenReturn(Component.text("finish"));
-		when(localeManager.getComponent("lore.text-4")).thenReturn(Component.text("main hand"));
+		stubLoreLocaleStrings("Stopwatch");
+		stubLoreLocaleComponents();
 
 		// When
-		stopwatchItem.applyMeta(meta, localeManager, config, NamespacedKey.minecraft("stopwatch"));
+		stopwatchItem.applyMeta(meta, localeManager, config, MODEL_KEY);
 
 		// Then
+		String expectedSignature = StopwatchItem.loreSignature(localeManager, config, MODEL_KEY);
 		ArgumentCaptor<Component> nameCaptor = ArgumentCaptor.forClass(Component.class);
 		verify(meta).displayName(nameCaptor.capture());
 		assertThat(nameCaptor.getValue().decoration(TextDecoration.ITALIC)).isEqualTo(TextDecoration.State.FALSE);
 		verify(meta).setCustomModelData(1);
 		verify(pdc).set(ID_KEY, PersistentDataType.BYTE, (byte) 1);
 		verify(pdc).set(ACTIVE_KEY, PersistentDataType.BYTE, (byte) 0);
+		verify(pdc).set(LORE_SIG_KEY, PersistentDataType.STRING, expectedSignature);
+	}
+
+	@Test
+	void refreshIfOutdated_nonStopwatchItem_returnsFalseWithoutTouchingMeta() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		ItemStack stone = mock(ItemStack.class);
+		when(stone.getType()).thenReturn(Material.STONE);
+
+		// When
+		boolean actual = stopwatchItem.refreshIfOutdated(stone, localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(actual).isFalse();
+		verify(stone, never()).setItemMeta(any());
+	}
+
+	@Test
+	void refreshIfOutdated_matchingSignature_returnsFalseWithoutRewritingMeta() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		stubLoreLocaleStrings("Stopwatch");
+		String currentSig = StopwatchItem.loreSignature(localeManager, config, MODEL_KEY);
+
+		ItemStack clock = mock(ItemStack.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(clock.getType()).thenReturn(Material.CLOCK);
+		when(clock.hasItemMeta()).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(meta);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(pdc.get(LORE_SIG_KEY, PersistentDataType.STRING)).thenReturn(currentSig);
+
+		// When
+		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(actual).isFalse();
+		verify(meta, never()).lore(anyList());
+		verify(clock, never()).setItemMeta(any());
+	}
+
+	@Test
+	void refreshIfOutdated_outdatedSignature_updatesDisplayNameLoreAndSignatureWithoutTouchingActiveOrModelData() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		stubLoreLocaleStrings("Stopwatch");
+		stubLoreLocaleComponents();
+		String expectedSig = StopwatchItem.loreSignature(localeManager, config, MODEL_KEY);
+
+		ItemStack clock = mock(ItemStack.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(clock.getType()).thenReturn(Material.CLOCK);
+		when(clock.hasItemMeta()).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(meta);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(pdc.get(LORE_SIG_KEY, PersistentDataType.STRING)).thenReturn("DIAMOND_BLOCK:EMERALD_BLOCK:1:en:minecraft:stopwatch:0");
+
+		// When
+		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(actual).isTrue();
+		verify(meta).displayName(any(Component.class));
+		verify(meta).lore(anyList());
+		verify(pdc).set(LORE_SIG_KEY, PersistentDataType.STRING, expectedSig);
+		verify(clock).setItemMeta(meta);
+		verify(meta, never()).setCustomModelData(any());
+		verify(pdc, never()).set(eq(ACTIVE_KEY), any(), any());
+		verify(pdc, never()).set(eq(UNIQUE_ID_KEY), any(), any());
+	}
+
+	@Test
+	void loreSignature_localeTextChangedWithSameBlocks_producesDifferentSignature() {
+		// Given
+		PluginConfig config = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 1);
+		stubLoreLocaleStrings("Stopwatch");
+		String firstSignature = StopwatchItem.loreSignature(localeManager, config, MODEL_KEY);
+
+		// When
+		stubLoreLocaleStrings("Super Stopwatch");
+		String secondSignature = StopwatchItem.loreSignature(localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(secondSignature).isNotEqualTo(firstSignature);
+	}
+
+	@Test
+	void refreshInventory_mixedContents_refreshesOnlyOutdatedStopwatches() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		stubLoreLocaleStrings("Stopwatch");
+		stubLoreLocaleComponents();
+		String currentSig = StopwatchItem.loreSignature(localeManager, config, MODEL_KEY);
+
+		ItemStack stone = mock(ItemStack.class);
+		when(stone.getType()).thenReturn(Material.STONE);
+
+		ItemStack freshStopwatch = mock(ItemStack.class);
+		ItemMeta freshMeta = mock(ItemMeta.class);
+		PersistentDataContainer freshPdc = mock(PersistentDataContainer.class);
+		when(freshStopwatch.getType()).thenReturn(Material.CLOCK);
+		when(freshStopwatch.hasItemMeta()).thenReturn(true);
+		when(freshStopwatch.getItemMeta()).thenReturn(freshMeta);
+		when(freshMeta.getPersistentDataContainer()).thenReturn(freshPdc);
+		when(freshPdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(freshPdc.get(LORE_SIG_KEY, PersistentDataType.STRING)).thenReturn(currentSig);
+
+		ItemStack outdatedStopwatch = mock(ItemStack.class);
+		ItemMeta outdatedMeta = mock(ItemMeta.class);
+		PersistentDataContainer outdatedPdc = mock(PersistentDataContainer.class);
+		when(outdatedStopwatch.getType()).thenReturn(Material.CLOCK);
+		when(outdatedStopwatch.hasItemMeta()).thenReturn(true);
+		when(outdatedStopwatch.getItemMeta()).thenReturn(outdatedMeta);
+		when(outdatedMeta.getPersistentDataContainer()).thenReturn(outdatedPdc);
+		when(outdatedPdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(outdatedPdc.get(LORE_SIG_KEY, PersistentDataType.STRING)).thenReturn(null);
+
+		Inventory inventory = mock(Inventory.class);
+		when(inventory.getContents()).thenReturn(new ItemStack[] { null, stone, freshStopwatch, outdatedStopwatch });
+
+		// When
+		stopwatchItem.refreshInventory(inventory, localeManager, config, MODEL_KEY);
+
+		// Then
+		verify(freshStopwatch, never()).setItemMeta(any());
+		verify(outdatedStopwatch).setItemMeta(outdatedMeta);
 	}
 
 	@Test
@@ -285,6 +393,26 @@ class StopwatchItemTest {
 		NamespacedKey actual = StopwatchItem.resolveModelKey("   ", logger);
 
 		assertThat(actual).isEqualTo(NamespacedKey.minecraft("stopwatch"));
+	}
+
+	private PluginConfig configWith(Material start, Material finish, int depth) {
+		return new PluginConfig(PluginConfig.LocaleMode.AUTO, "en", start, finish, depth, 2, 32, "minecraft");
+	}
+
+	private void stubLoreLocaleStrings(String name) {
+		when(localeManager.getString("lore.name")).thenReturn(name);
+		when(localeManager.getString("lore.text-1")).thenReturn("Depth %depth%");
+		when(localeManager.getString("lore.text-2")).thenReturn("%start_block% - Start");
+		when(localeManager.getString("lore.text-3")).thenReturn("%finish_block% - Finish");
+		when(localeManager.getString("lore.text-4")).thenReturn("Main hand");
+	}
+
+	private void stubLoreLocaleComponents() {
+		when(localeManager.getComponent("lore.name")).thenReturn(Component.text("Stopwatch"));
+		when(localeManager.getComponent(eq("lore.text-1"), anyMap())).thenReturn(Component.text("depth"));
+		when(localeManager.getComponent(eq("lore.text-2"), anyMap())).thenReturn(Component.text("start"));
+		when(localeManager.getComponent(eq("lore.text-3"), anyMap())).thenReturn(Component.text("finish"));
+		when(localeManager.getComponent("lore.text-4")).thenReturn(Component.text("main hand"));
 	}
 
 	private ItemStack mockClock(boolean hasIdKey) {

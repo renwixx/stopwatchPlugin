@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -13,6 +14,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -27,11 +29,18 @@ public class StopwatchItem {
 	private final NamespacedKey idKey;
 	private final NamespacedKey activeKey;
 	private final NamespacedKey uniqueIdKey;
+	private final NamespacedKey loreSignatureKey;
 
-	public StopwatchItem(NamespacedKey idKey, NamespacedKey activeKey, NamespacedKey uniqueIdKey) {
+	public StopwatchItem(
+		NamespacedKey idKey,
+		NamespacedKey activeKey,
+		NamespacedKey uniqueIdKey,
+		NamespacedKey loreSignatureKey
+	) {
 		this.idKey = idKey;
 		this.activeKey = activeKey;
 		this.uniqueIdKey = uniqueIdKey;
+		this.loreSignatureKey = loreSignatureKey;
 	}
 
 	public ItemStack create(LocaleManager localeManager, PluginConfig config, NamespacedKey modelKey) {
@@ -55,6 +64,48 @@ public class StopwatchItem {
 		PersistentDataContainer pdc = meta.getPersistentDataContainer();
 		pdc.set(idKey, PersistentDataType.BYTE, (byte) 1);
 		pdc.set(activeKey, PersistentDataType.BYTE, (byte) 0);
+		pdc.set(loreSignatureKey, PersistentDataType.STRING, loreSignature(localeManager, config, modelKey));
+	}
+
+	public boolean refreshIfOutdated(
+		ItemStack item,
+		LocaleManager localeManager,
+		PluginConfig config,
+		NamespacedKey modelKey
+	) {
+		if (!isStopwatch(item))
+			return false;
+
+		ItemMeta meta = item.getItemMeta();
+		if (meta == null)
+			return false;
+
+		String expectedSignature = loreSignature(localeManager, config, modelKey);
+		PersistentDataContainer pdc = meta.getPersistentDataContainer();
+		String currentSignature = pdc.get(loreSignatureKey, PersistentDataType.STRING);
+		if (expectedSignature.equals(currentSignature))
+			return false;
+
+		meta.displayName(withoutDefaultItalic(localeManager.getComponent("lore.name")));
+		meta.lore(buildLore(localeManager, config));
+		applyItemModel(meta, modelKey);
+		pdc.set(loreSignatureKey, PersistentDataType.STRING, expectedSignature);
+		item.setItemMeta(meta);
+
+		return true;
+	}
+
+	public void refreshInventory(
+		Inventory inventory,
+		LocaleManager localeManager,
+		PluginConfig config,
+		NamespacedKey modelKey
+	) {
+		if (inventory == null)
+			return;
+
+		for (ItemStack item : inventory.getContents())
+			refreshIfOutdated(item, localeManager, config, modelKey);
 	}
 
 	List<Component> buildLore(LocaleManager localeManager, PluginConfig config) {
@@ -78,6 +129,24 @@ public class StopwatchItem {
 			Component.text(" "),
 			withoutDefaultItalic(localeManager.getComponent("lore.text-4"))
 		);
+	}
+
+	static String loreSignature(LocaleManager localeManager, PluginConfig config, NamespacedKey modelKey) {
+		String depthKey = config.blockDepth() == 0 ? "lore.text-1-direct" : "lore.text-1";
+		int textHash = Objects.hash(
+			localeManager.getString("lore.name"),
+			localeManager.getString(depthKey),
+			localeManager.getString("lore.text-2"),
+			localeManager.getString("lore.text-3"),
+			localeManager.getString("lore.text-4")
+		);
+
+		return config.startBlock().name()
+			+ ":" + config.finishBlock().name()
+			+ ":" + config.blockDepth()
+			+ ":" + config.defaultLocale()
+			+ ":" + (modelKey == null ? "" : modelKey)
+			+ ":" + Integer.toHexString(textHash);
 	}
 
 	public boolean isStopwatch(ItemStack item) {
