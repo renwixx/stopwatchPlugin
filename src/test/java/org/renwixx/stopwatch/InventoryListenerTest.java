@@ -1,16 +1,23 @@
 package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.Component;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
@@ -927,6 +934,185 @@ class InventoryListenerTest {
 		// Then
 		verify(player).setItemOnCursor(null);
 		verify(stopwatchTask).breakStopwatch(player);
+	}
+
+	@Test
+	void onPlayerInteractEntity_activeStopwatchInMainHand_cancelsInteraction() {
+		// Given
+		ItemStack activeMain = mock(ItemStack.class);
+		PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+		when(event.getPlayer()).thenReturn(player);
+		when(event.getHand()).thenReturn(EquipmentSlot.HAND);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getItemInMainHand()).thenReturn(activeMain);
+		when(stopwatchItem.isActive(activeMain)).thenReturn(true);
+
+		// When
+		listener.onPlayerInteractEntity(event);
+
+		// Then
+		verify(event).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerInteractEntity_activeStopwatchInOffHand_cancelsInteraction() {
+		// Given
+		ItemStack activeOff = mock(ItemStack.class);
+		PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+		when(event.getPlayer()).thenReturn(player);
+		when(event.getHand()).thenReturn(EquipmentSlot.OFF_HAND);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getItemInOffHand()).thenReturn(activeOff);
+		when(stopwatchItem.isActive(activeOff)).thenReturn(true);
+
+		// When
+		listener.onPlayerInteractEntity(event);
+
+		// Then
+		verify(event).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerInteractEntity_inactiveItem_doesNotCancel() {
+		// Given
+		ItemStack inactiveItem = mock(ItemStack.class);
+		PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+		when(event.getPlayer()).thenReturn(player);
+		when(event.getHand()).thenReturn(EquipmentSlot.HAND);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getItemInMainHand()).thenReturn(inactiveItem);
+		when(stopwatchItem.isActive(inactiveItem)).thenReturn(false);
+
+		// When
+		listener.onPlayerInteractEntity(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerInteract_nonRightClickOrNonDecoratedPotOrNullBlock_doesNotCancel() {
+		// Given
+		PlayerInteractEvent leftClick = mock(PlayerInteractEvent.class);
+		when(leftClick.getAction()).thenReturn(Action.LEFT_CLICK_BLOCK);
+
+		PlayerInteractEvent nullBlock = mock(PlayerInteractEvent.class);
+		when(nullBlock.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+		when(nullBlock.getClickedBlock()).thenReturn(null);
+
+		Block stoneBlock = mock(Block.class);
+		when(stoneBlock.getType()).thenReturn(Material.STONE);
+		PlayerInteractEvent stoneClick = mock(PlayerInteractEvent.class);
+		when(stoneClick.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+		when(stoneClick.getClickedBlock()).thenReturn(stoneBlock);
+
+		// When
+		listener.onPlayerInteract(leftClick);
+		listener.onPlayerInteract(nullBlock);
+		listener.onPlayerInteract(stoneClick);
+
+		// Then
+		verify(leftClick, never()).setCancelled(true);
+		verify(nullBlock, never()).setCancelled(true);
+		verify(stoneClick, never()).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerInteract_rightClickDecoratedPotWithActiveStopwatch_cancelsInteraction() {
+		// Given
+		Material decoratedPot = mock(Material.class);
+		when(decoratedPot.name()).thenReturn("DECORATED_POT");
+		Block potBlock = mock(Block.class);
+		when(potBlock.getType()).thenReturn(decoratedPot);
+		ItemStack activeItem = mock(ItemStack.class);
+		when(stopwatchItem.isActive(activeItem)).thenReturn(true);
+
+		PlayerInteractEvent event = mock(PlayerInteractEvent.class);
+		when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+		when(event.getClickedBlock()).thenReturn(potBlock);
+		when(event.getItem()).thenReturn(activeItem);
+
+		// When
+		listener.onPlayerInteract(event);
+
+		// Then
+		verify(event).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerInteract_rightClickDecoratedPotWithInactiveItem_doesNotCancel() {
+		// Given
+		Material decoratedPot = mock(Material.class);
+		when(decoratedPot.name()).thenReturn("DECORATED_POT");
+		Block potBlock = mock(Block.class);
+		when(potBlock.getType()).thenReturn(decoratedPot);
+		ItemStack inactiveItem = mock(ItemStack.class);
+		when(stopwatchItem.isActive(inactiveItem)).thenReturn(false);
+
+		PlayerInteractEvent event = mock(PlayerInteractEvent.class);
+		when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+		when(event.getClickedBlock()).thenReturn(potBlock);
+		when(event.getItem()).thenReturn(inactiveItem);
+
+		// When
+		listener.onPlayerInteract(event);
+
+		// Then
+		verify(event, never()).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerDeath_itemsToKeepContainActiveStopwatchAndDestroyTrue_removesFromItemsToKeepAndBreaks() {
+		// Given
+		ItemStack activeKept = mock(ItemStack.class);
+		ItemStack normalKept = mock(ItemStack.class);
+		List<ItemStack> itemsToKeep = new ArrayList<>(List.of(activeKept, normalKept));
+		when(stopwatchItem.isActive(activeKept)).thenReturn(true);
+		when(stopwatchItem.isActive(normalKept)).thenReturn(false);
+		PlayerDeathEvent event = mock(PlayerDeathEvent.class);
+		when(event.getDrops()).thenReturn(new ArrayList<>());
+		when(event.getItemsToKeep()).thenReturn(itemsToKeep);
+		when(event.getEntity()).thenReturn(player);
+
+		// When
+		listener.onPlayerDeath(event);
+
+		// Then
+		assertThat(itemsToKeep).containsExactly(normalKept);
+		verify(stopwatchTask).breakStopwatch(player);
+	}
+
+	@Test
+	void onPlayerDeath_itemsToKeepContainActiveStopwatchAndDestroyFalse_resetsAndCancels() {
+		// Given
+		when(stopwatchTask.isDestroyOnBreak()).thenReturn(false);
+		ItemStack activeKept = mock(ItemStack.class);
+		List<ItemStack> itemsToKeep = new ArrayList<>(List.of(activeKept));
+		when(stopwatchItem.isActive(activeKept)).thenReturn(true);
+		PlayerDeathEvent event = mock(PlayerDeathEvent.class);
+		when(event.getDrops()).thenReturn(new ArrayList<>());
+		when(event.getItemsToKeep()).thenReturn(itemsToKeep);
+		when(event.getEntity()).thenReturn(player);
+
+		// When
+		listener.onPlayerDeath(event);
+
+		// Then
+		assertThat(itemsToKeep).containsExactly(activeKept);
+		verify(stopwatchItem).setActive(activeKept, false);
+		verify(stopwatchTask).cancelStopwatch(player);
+	}
+
+	@Test
+	void onPlayerJoin_playerJoins_resetsAnyOrphanedActiveStopwatches() {
+		// Given
+		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
+
+		// When
+		listener.onPlayerJoin(event);
+
+		// Then
+		verify(stopwatchTask).resetPlayer(player);
 	}
 
 	@Test

@@ -67,7 +67,11 @@ public class StopwatchSoundManager {
 	}
 
 	public void stopTicking(Player player) {
-		BukkitTask task = activeTasks.remove(player.getUniqueId());
+		stopTicking(player.getUniqueId());
+	}
+
+	public void stopTicking(UUID playerId) {
+		BukkitTask task = activeTasks.remove(playerId);
 		if (task != null)
 			task.cancel();
 	}

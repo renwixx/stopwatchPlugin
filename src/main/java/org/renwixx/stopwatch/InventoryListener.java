@@ -1,18 +1,26 @@
 package org.renwixx.stopwatch;
 
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+
+import java.util.List;
 
 public class InventoryListener implements Listener {
 
@@ -158,7 +166,30 @@ public class InventoryListener implements Listener {
 		stopwatchTask.breakStopwatch(player);
 	}
 
-	@EventHandler(priority = EventPriority.HIGH)
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	public void onPlayerInteractEntity(PlayerInteractEntityEvent event) {
+		PlayerInventory inventory = event.getPlayer().getInventory();
+		ItemStack used = event.getHand() == EquipmentSlot.OFF_HAND
+			? inventory.getItemInOffHand()
+			: inventory.getItemInMainHand();
+		if (stopwatchItem.isActive(used))
+			event.setCancelled(true);
+	}
+
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	public void onPlayerInteract(PlayerInteractEvent event) {
+		if (event.getAction() != Action.RIGHT_CLICK_BLOCK)
+			return;
+		Block clickedBlock = event.getClickedBlock();
+		// DECORATED_POT (MC 1.20.3+) stores any right-clicked item directly without opening an inventory.
+		if (clickedBlock == null || !"DECORATED_POT".equals(clickedBlock.getType().name()))
+			return;
+
+		if (stopwatchItem.isActive(event.getItem()))
+			event.setCancelled(true);
+	}
+
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onPlayerDeath(PlayerDeathEvent event) {
 		if (event.getKeepInventory()) {
 			handleDeathWithKeepInventory(event.getEntity());
@@ -166,20 +197,29 @@ public class InventoryListener implements Listener {
 		}
 
 		if (!stopwatchTask.isDestroyOnBreak()) {
-			boolean resetAny = false;
-			for (ItemStack drop : event.getDrops()) {
-				if (stopwatchItem.isActive(drop)) {
-					stopwatchItem.setActive(drop, false);
-					resetAny = true;
-				}
-			}
-			if (resetAny)
+			boolean resetDrops = resetActiveInList(event.getDrops());
+			boolean resetKept = resetActiveInList(event.getItemsToKeep());
+			if (resetDrops || resetKept)
 				stopwatchTask.cancelStopwatch(event.getEntity());
 			return;
 		}
 
-		if (event.getDrops().removeIf(stopwatchItem::isActive))
+		boolean removedDrops = event.getDrops().removeIf(stopwatchItem::isActive);
+		boolean removedKept = event.getItemsToKeep().removeIf(stopwatchItem::isActive);
+		if (removedDrops || removedKept)
 			stopwatchTask.breakStopwatch(event.getEntity());
+	}
+
+	private boolean resetActiveInList(List<ItemStack> items) {
+		boolean resetAny = false;
+		for (ItemStack item : items) {
+			if (stopwatchItem.isActive(item)) {
+				stopwatchItem.setActive(item, false);
+				resetAny = true;
+			}
+		}
+
+		return resetAny;
 	}
 
 	private void handleDeathWithKeepInventory(Player player) {
@@ -229,6 +269,12 @@ public class InventoryListener implements Listener {
 			stopwatchTask.breakStopwatch(player);
 		else
 			stopwatchTask.cancelStopwatch(player);
+	}
+
+	@EventHandler
+	public void onPlayerJoin(PlayerJoinEvent event) {
+		// Clear any stopwatch left marked active after an abrupt server shutdown.
+		stopwatchTask.resetPlayer(event.getPlayer());
 	}
 
 	@EventHandler

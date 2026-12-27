@@ -90,6 +90,7 @@ public class StopwatchTask implements Runnable {
 			if (player == null || !player.isOnline()) {
 				iterator.remove();
 				playerTicks.remove(uuid);
+				soundManager.stopTicking(uuid);
 				continue;
 			}
 			tick(player);
@@ -97,8 +98,8 @@ public class StopwatchTask implements Runnable {
 	}
 
 	public void breakStopwatch(Player player) {
-		playBreakEffects(player);
-		stopTimerAndBroadcast(player, "stopwatch.broke");
+		if (stopTimerAndBroadcast(player, "stopwatch.broke"))
+			playBreakEffects(player);
 	}
 
 	public void cancelStopwatch(Player player) {
@@ -117,10 +118,12 @@ public class StopwatchTask implements Runnable {
 	}
 
 	public void resetPlayer(Player player) {
-		activeTimers.remove(player.getUniqueId());
+		boolean wasActive = activeTimers.remove(player.getUniqueId());
 		playerTicks.remove(player.getUniqueId());
 		soundManager.stopTicking(player);
 		resetActiveItemsInInventory(player);
+		if (wasActive && player.isOnline())
+			player.sendActionBar(Component.empty());
 	}
 
 	public void stopAll() {
@@ -139,26 +142,32 @@ public class StopwatchTask implements Runnable {
 		return PluginConfig.TimeFormat.FULL.format(ticks);
 	}
 
-	private void stopTimerAndBroadcast(Player player, String messageKey) {
+	private boolean stopTimerAndBroadcast(Player player, String messageKey) {
 		if (!activeTimers.remove(player.getUniqueId()))
-			return;
+			return false;
 
 		playerTicks.remove(player.getUniqueId());
 		soundManager.stopTicking(player);
+		player.sendActionBar(Component.empty());
 
 		Map<String, Component> placeholders = Map.of("%player_name%", player.displayName());
 		broadcastMessage(player, recipient -> localeManager.getComponent(recipient, messageKey, placeholders));
+
+		return true;
 	}
 
 	private void tick(Player player) {
 		int ticks = playerTicks.getOrDefault(player.getUniqueId(), 0) + 1;
 		playerTicks.put(player.getUniqueId(), ticks);
 
-		if (ticks % config.updateFrequency() == 0 && preferences.isActionBarEnabled(player, config)) {
-			PluginConfig.TimeFormat format = preferences.getActionBarFormat(player, config);
-			PluginConfig.ActionBarColor color = preferences.getActionBarColor(player, config);
-			player.sendActionBar(Component.text(format.format(ticks), color.textColor()));
-		}
+		if (ticks % config.updateFrequency() == 0 && preferences.isActionBarEnabled(player, config))
+			sendTimerActionBar(player, ticks);
+	}
+
+	private void sendTimerActionBar(Player player, int ticks) {
+		PluginConfig.TimeFormat format = preferences.getActionBarFormat(player, config);
+		PluginConfig.ActionBarColor color = preferences.getActionBarColor(player, config);
+		player.sendActionBar(Component.text(format.format(ticks), color.textColor()));
 	}
 
 	private void broadcastMessage(Player centerPlayer, Function<Player, Component> messageForRecipient) {
@@ -199,6 +208,8 @@ public class StopwatchTask implements Runnable {
 		stopwatchItem.setActive(item, false);
 
 		player.playSound(player.getLocation(), START_STOP_SOUND, SoundCategory.MASTER, 1f, 2f);
+		if (preferences.isActionBarEnabled(player, config))
+			sendTimerActionBar(player, finalTicks);
 
 		Map<String, Component> placeholders = Map.of(
 			"%player_name%", player.displayName(),

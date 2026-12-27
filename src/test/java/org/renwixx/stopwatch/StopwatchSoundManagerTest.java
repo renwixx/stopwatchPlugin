@@ -245,6 +245,23 @@ class StopwatchSoundManagerTest {
 	}
 
 	@Test
+	void stopTicking_byUuid_cancelsActiveTask() {
+		// Given
+		UUID playerId = UUID.randomUUID();
+		Player player = mockOnlinePlayer(playerId);
+		BukkitTask task = mock(BukkitTask.class);
+		stubSchedulerReturning(task);
+		soundManager.startTicking(player);
+
+		// When
+		soundManager.stopTicking(playerId);
+		soundManager.stopTicking(playerId);
+
+		// Then
+		verify(task, times(1)).cancel();
+	}
+
+	@Test
 	void stopTicking_activePlayer_cancelsTaskOnlyOnce() {
 		// Given
 		Player player = mockOnlinePlayer(UUID.randomUUID());
