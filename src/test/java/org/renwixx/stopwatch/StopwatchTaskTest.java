@@ -53,6 +53,9 @@ class StopwatchTaskTest {
 	private StopwatchItem stopwatchItem;
 
 	@Mock
+	private PlayerPreferences preferences;
+
+	@Mock
 	private World world;
 
 	@Mock
@@ -69,6 +72,11 @@ class StopwatchTaskTest {
 	@BeforeEach
 	void setUp() {
 		playerId = UUID.randomUUID();
+		org.mockito.Mockito.lenient().when(preferences.isTickSoundEnabled(any(), any())).thenReturn(true);
+		org.mockito.Mockito.lenient().when(preferences.getTickSoundVolume(any(), any())).thenReturn(0.25f);
+		org.mockito.Mockito.lenient().when(preferences.isActionBarEnabled(any(), any())).thenReturn(true);
+		org.mockito.Mockito.lenient().when(preferences.getActionBarFormat(any(), any())).thenReturn(PluginConfig.TimeFormat.FULL);
+		org.mockito.Mockito.lenient().when(preferences.getActionBarColor(any(), any())).thenReturn(PluginConfig.ActionBarColor.GREEN);
 	}
 
 	@Test
@@ -92,7 +100,7 @@ class StopwatchTaskTest {
 			PluginConfig.TimeFormat.FULL,
 			PluginConfig.ActionBarColor.GREEN
 		);
-		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
+		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, preferences, config);
 		ItemStack stopwatch = mock(ItemStack.class);
 		when(player.getUniqueId()).thenReturn(playerId);
 		when(player.isOnline()).thenReturn(true);
@@ -120,7 +128,7 @@ class StopwatchTaskTest {
 
 		// Then
 		verify(stopwatchItem).setActive(stopwatch, true);
-		verify(soundManager).startTicking(player);
+		verify(soundManager).startTicking(player, true, 0.25f);
 		verify(player).playSound(new Location(world, 0.5, 65.0, 0.5), "minecraft:block.note_block.hat", SoundCategory.MASTER, 1f, 2f);
 	}
 
@@ -186,7 +194,7 @@ class StopwatchTaskTest {
 
 		// Then
 		verify(stopwatchItem, never()).setActive(any(), any(Boolean.class));
-		verify(soundManager, never()).startTicking(any());
+		verify(soundManager, never()).startTicking(any(), any(Boolean.class), anyFloat());
 		verify(player, never()).sendMessage(any(Component.class));
 	}
 
@@ -211,7 +219,42 @@ class StopwatchTaskTest {
 
 		// Then
 		verify(stopwatchItem, never()).setActive(any(), any(Boolean.class));
-		verify(soundManager, never()).startTicking(any());
+		verify(soundManager, never()).startTicking(any(), any(Boolean.class), anyFloat());
+	}
+
+	@Test
+	void run_activeTimerWithPersonalPreferences_usesPlayerFormatAndColorOrHidesWhenDisabled() {
+		// Given
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS);
+		ItemStack stopwatch = mock(ItemStack.class);
+		stubOnlinePlayerBase(stopwatch);
+		when(player.isOnline()).thenReturn(true);
+		when(player.displayName()).thenReturn(Component.text("Steve"));
+		when(player.getWorld()).thenReturn(world);
+		when(world.getPlayers()).thenReturn(List.of(player));
+		when(localeManager.getComponent(eq(player), eq("stopwatch.start"), eq(Map.of("%player_name%", Component.text("Steve")))))
+			.thenReturn(Component.text("Steve started"));
+		when(preferences.getActionBarFormat(eq(player), any())).thenReturn(PluginConfig.TimeFormat.COMPACT);
+		when(preferences.getActionBarColor(eq(player), any())).thenReturn(PluginConfig.ActionBarColor.AQUA);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
+
+			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
+			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
+			task.run();
+
+			// Disable actionbar on tick 2
+			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			when(blockBelow.getType()).thenReturn(Material.STONE);
+			when(preferences.isActionBarEnabled(eq(player), any())).thenReturn(false);
+			task.run();
+		}
+
+		// Then: sent only on tick 1 with COMPACT format + AQUA color
+		verify(player, times(1)).sendActionBar(Component.text("00:00.050", NamedTextColor.AQUA));
 	}
 
 	@Test
@@ -271,7 +314,7 @@ class StopwatchTaskTest {
 			PluginConfig.TimeFormat.FULL,
 			PluginConfig.ActionBarColor.GREEN
 		);
-		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
+		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, preferences, config);
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
@@ -525,7 +568,7 @@ class StopwatchTaskTest {
 			PluginConfig.ActionBarColor.GREEN
 		);
 
-		return new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
+		return new StopwatchTask(soundManager, localeManager, stopwatchItem, preferences, config);
 	}
 
 	private void stubOnlinePlayerBase(ItemStack mainHand) {

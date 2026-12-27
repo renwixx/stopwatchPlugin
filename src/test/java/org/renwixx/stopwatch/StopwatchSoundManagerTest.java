@@ -246,6 +246,16 @@ class StopwatchSoundManagerTest {
 		verify(taskTwo, times(1)).cancel();
 	}
 
+	@Test
+	void startTicking_disabledOrZeroVolume_doesNotScheduleTask() {
+		Player player = mockPlayer(UUID.randomUUID());
+
+		soundManager.startTicking(player, false, 0.5f);
+		soundManager.startTicking(player, true, 0.0f);
+
+		verify(plugin, never()).getServer();
+	}
+
 	private Player mockPlayer(UUID id) {
 		Player player = mock(Player.class);
 		when(player.getUniqueId()).thenReturn(id);

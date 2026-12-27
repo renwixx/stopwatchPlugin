@@ -30,6 +30,7 @@ public class StopwatchTask implements Runnable {
 	private final StopwatchSoundManager soundManager;
 	private final LocaleManager localeManager;
 	private final StopwatchItem stopwatchItem;
+	private final PlayerPreferences preferences;
 
 	private PluginConfig config;
 
@@ -37,11 +38,13 @@ public class StopwatchTask implements Runnable {
 		StopwatchSoundManager soundManager,
 		LocaleManager localeManager,
 		StopwatchItem stopwatchItem,
+		PlayerPreferences preferences,
 		PluginConfig config
 	) {
 		this.soundManager = soundManager;
 		this.localeManager = localeManager;
 		this.stopwatchItem = stopwatchItem;
+		this.preferences = preferences;
 		this.config = config;
 	}
 
@@ -140,12 +143,10 @@ public class StopwatchTask implements Runnable {
 		int ticks = playerTicks.getOrDefault(player.getUniqueId(), 0) + 1;
 		playerTicks.put(player.getUniqueId(), ticks);
 
-		if (ticks % config.updateFrequency() == 0 && config.defaultActionBarEnabled()) {
-			Component timeComponent = Component.text(
-				config.defaultActionBarFormat().format(ticks),
-				config.defaultActionBarColor().textColor()
-			);
-			player.sendActionBar(timeComponent);
+		if (ticks % config.updateFrequency() == 0 && preferences.isActionBarEnabled(player, config)) {
+			PluginConfig.TimeFormat format = preferences.getActionBarFormat(player, config);
+			PluginConfig.ActionBarColor color = preferences.getActionBarColor(player, config);
+			player.sendActionBar(Component.text(format.format(ticks), color.textColor()));
 		}
 	}
 
@@ -166,7 +167,11 @@ public class StopwatchTask implements Runnable {
 	private void handleStart(Player player, ItemStack item) {
 		activeTimers.add(player.getUniqueId());
 		playerTicks.put(player.getUniqueId(), 0);
-		soundManager.startTicking(player);
+		soundManager.startTicking(
+			player,
+			preferences.isTickSoundEnabled(player, config),
+			preferences.getTickSoundVolume(player, config)
+		);
 		stopwatchItem.setActive(item, true);
 
 		player.playSound(player.getLocation(), START_STOP_SOUND, SoundCategory.MASTER, 1f, 2f);

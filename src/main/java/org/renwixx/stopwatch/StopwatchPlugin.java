@@ -15,8 +15,10 @@ public final class StopwatchPlugin extends JavaPlugin {
 	private StopwatchSoundManager soundManager;
 	private LocaleManager localeManager;
 	private StopwatchItem stopwatchItem;
+	private PlayerPreferences preferences;
 	private StopwatchTask stopwatchTask;
 	private StopwatchCraftListener craftListener;
+	private StopwatchMenu stopwatchMenu;
 	private BukkitTask scheduledTask;
 	private NamespacedKey stopwatchRecipeKey;
 	private PluginConfig currentConfig;
@@ -33,6 +35,13 @@ public final class StopwatchPlugin extends JavaPlugin {
 			new NamespacedKey(this, "stopwatch_unique_id"),
 			new NamespacedKey(this, "lore_sig")
 		);
+		this.preferences = new PlayerPreferences(
+			new NamespacedKey(this, "pref_sound_enabled"),
+			new NamespacedKey(this, "pref_sound_volume"),
+			new NamespacedKey(this, "pref_actionbar_enabled"),
+			new NamespacedKey(this, "pref_actionbar_format"),
+			new NamespacedKey(this, "pref_actionbar_color")
+		);
 
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
 		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
@@ -41,15 +50,22 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 		this.localeManager = new LocaleManager(this, config);
 		this.soundManager = new StopwatchSoundManager(this, config);
-		this.stopwatchTask = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
+		this.stopwatchTask = new StopwatchTask(soundManager, localeManager, stopwatchItem, preferences, config);
 		this.craftListener = new StopwatchCraftListener(stopwatchItem, localeManager, stopwatchRecipeKey, config, modelKey);
+		this.stopwatchMenu = new StopwatchMenu(localeManager, preferences, config);
 
 		getServer().getPluginManager().registerEvents(new InventoryListener(stopwatchItem, stopwatchTask), this);
 		getServer().getPluginManager().registerEvents(craftListener, this);
+		getServer().getPluginManager().registerEvents(stopwatchMenu, this);
 
 		PluginCommand command = getCommand("stopwatch");
 		if (command != null) {
-			StopwatchCommand handler = new StopwatchCommand(localeManager, this::reloadPlugin, this::giveStopwatch, p -> {});
+			StopwatchCommand handler = new StopwatchCommand(
+				localeManager,
+				this::reloadPlugin,
+				this::giveStopwatch,
+				stopwatchMenu::open
+			);
 			command.setExecutor(handler);
 			command.setTabCompleter(handler);
 		}
@@ -85,6 +101,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 		soundManager.updateConfig(config);
 		stopwatchTask.updateConfig(config);
 		craftListener.updateConfig(config, modelKey);
+		stopwatchMenu.updateConfig(config);
 		createStopwatchRecipe(config, modelKey);
 
 		for (Player player : Bukkit.getOnlinePlayers())
