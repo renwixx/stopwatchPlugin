@@ -3,6 +3,7 @@ package org.renwixx.stopwatch;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -101,7 +102,7 @@ class StopwatchTaskTest {
 		when(player.getUniqueId()).thenReturn(playerId);
 		when(player.getInventory()).thenReturn(inventory);
 		when(inventory.getItemInMainHand()).thenReturn(stick);
-		when(stopwatchItem.isStopwatch(stick)).thenReturn(false);
+		when(stopwatchItem.getState(stick)).thenReturn(StopwatchItem.State.NONE);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
 			stubOnlinePlayers(bukkit, List.of(player));
@@ -140,10 +141,12 @@ class StopwatchTaskTest {
 		when(player.hasPermission("stopwatch.use")).thenReturn(true);
 		when(player.getInventory()).thenReturn(inventory);
 		when(inventory.getItemInMainHand()).thenReturn(stopwatch);
+		Block feetAir = mock(Block.class);
+		when(feetAir.getType()).thenReturn(Material.AIR);
 		when(player.getLocation()).thenAnswer(inv -> new Location(world, 0.5, 65.0, 0.5));
+		when(world.getBlockAt(new Location(world, 0.5, 65.0, 0.5))).thenReturn(feetAir);
 		when(world.getBlockAt(new Location(world, 0.5, 64.5, 0.5))).thenReturn(blockBelow);
-		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+		when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 		when(blockBelow.getType()).thenReturn(Material.GOLD_BLOCK);
 		when(player.displayName()).thenReturn(Component.text("Steve"));
 		when(player.getWorld()).thenReturn(world);
@@ -172,8 +175,7 @@ class StopwatchTaskTest {
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
-		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+		when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 		when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 		Component steveName = Component.text("Steve");
 		Component startMsg = Component.text("Steve started");
@@ -201,17 +203,18 @@ class StopwatchTaskTest {
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
-		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+		when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 		when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 		when(player.displayName()).thenReturn(Component.text("Steve"));
 		when(player.getWorld()).thenReturn(world);
 
 		Player insidePlayer = mock(Player.class);
+		when(insidePlayer.canSee(player)).thenReturn(true);
 		// Distance = sqrt(6^2 + 8^2) = 10.0 (exact spherical boundary)
 		when(insidePlayer.getLocation()).thenReturn(new Location(world, 6.5, 65.0, 8.5));
 
 		Player cornerOutsidePlayer = mock(Player.class);
+		when(cornerOutsidePlayer.canSee(player)).thenReturn(true);
 		// Inside 10x10 cube, outside sphere of radius 10: sqrt(8^2 + 8^2) = 11.31 > 10
 		when(cornerOutsidePlayer.getLocation()).thenReturn(new Location(world, 8.5, 65.0, 8.5));
 
@@ -243,8 +246,7 @@ class StopwatchTaskTest {
 		StopwatchTask task = createTask(2, MESSAGE_RADIUS, true);
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
-		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+		when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 		when(blockBelow.getType()).thenReturn(Material.STONE);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -268,8 +270,7 @@ class StopwatchTaskTest {
 		when(player.getUniqueId()).thenReturn(playerId);
 		when(player.getInventory()).thenReturn(inventory);
 		when(inventory.getItemInMainHand()).thenReturn(stopwatch);
-		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+		when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 		when(player.hasPermission("stopwatch.use")).thenReturn(false);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -303,20 +304,19 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
-			// Disable actionbar on tick 2
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			// Disable actionbar on tick 1
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
 			when(blockBelow.getType()).thenReturn(Material.STONE);
 			when(preferences.isActionBarEnabled(eq(player), any())).thenReturn(false);
 			task.run();
 		}
 
-		// Then: sent only on tick 1 with COMPACT format + AQUA color
-		verify(player, times(1)).sendActionBar(Component.text("00:00.050", NamedTextColor.AQUA));
+		// Then: sent only on start tick (T=0) with COMPACT format + AQUA color
+		verify(player, times(1)).sendActionBar(Component.text("00:00.000", NamedTextColor.AQUA));
 	}
 
 	@Test
@@ -336,23 +336,24 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
-			task.run();
+			task.run(); // T=0 -> sends 00:00:00.000
 
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
 			when(blockBelow.getType()).thenReturn(Material.STONE);
-			task.run();
-			task.run();
+			task.run(); // T=1 -> skipped (1 % 2 != 0)
+			task.run(); // T=2 -> sends 00:00:00.100
 		}
 
 		// Then
 		ArgumentCaptor<Component> actionBarCaptor = ArgumentCaptor.forClass(Component.class);
-		verify(player, times(1)).sendActionBar(actionBarCaptor.capture());
+		verify(player, times(2)).sendActionBar(actionBarCaptor.capture());
 
-		Component actualComponent = actionBarCaptor.getValue();
-		assertThat(actualComponent).isEqualTo(Component.text("00:00:00.100", NamedTextColor.GREEN));
+		assertThat(actionBarCaptor.getAllValues()).containsExactly(
+			Component.text("00:00:00.000", NamedTextColor.GREEN),
+			Component.text("00:00:00.100", NamedTextColor.GREEN)
+		);
 	}
 
 	@Test
@@ -402,12 +403,11 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.GOLD_BLOCK);
 			task.run();
 
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
 			when(blockBelow.getType()).thenReturn(Material.STONE);
 			for (int i = 0; i < 19; i++)
 				task.run();
@@ -442,12 +442,11 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
 			when(blockBelow.getType()).thenReturn(Material.EMERALD_BLOCK);
 			task.run();
 		}
@@ -464,8 +463,7 @@ class StopwatchTaskTest {
 		when(player.getUniqueId()).thenReturn(playerId);
 		when(player.getInventory()).thenReturn(inventory);
 		when(inventory.getItemInMainHand()).thenReturn(stopwatch);
-		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-		when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+		when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
 			stubOnlinePlayers(bukkit, List.of(player));
@@ -503,11 +501,11 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
+			when(stopwatchItem.getState(otherHandItem)).thenReturn(StopwatchItem.State.NONE);
 			when(stopwatchItem.isActive(otherHandItem)).thenReturn(false);
 			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
 			when(stopwatchItem.isActive(offhandStopwatch)).thenReturn(true);
@@ -525,10 +523,10 @@ class StopwatchTaskTest {
 		verify(inventory).setItemInOffHand(null);
 		verify(player).setItemOnCursor(null);
 		verify(soundManager).stopTicking(player);
-		verify(world).playSound(new Location(world, 0.5, 65.0, 0.5), "minecraft:entity.item.break", SoundCategory.PLAYERS, 1f, 1f);
-		verify(world).spawnParticle(Particle.CRIT, new Location(world, 0.5, 66.0, 0.5), 30, 0.3, 0.3, 0.3, 0.05);
+		verify(player).playSound(new Location(world, 0.5, 65.0, 0.5), "minecraft:entity.item.break", SoundCategory.PLAYERS, 1f, 1f);
+		verify(player).spawnParticle(Particle.CRIT, new Location(world, 0.5, 66.0, 0.5), 30, 0.3, 0.3, 0.3, 0.05);
 		verify(player).sendMessage(brokeMessage);
-		verify(player).sendActionBar(Component.text("00:00:00.050", NamedTextColor.GREEN));
+		verify(player).sendActionBar(Component.text("00:00:00.000", NamedTextColor.GREEN));
 		verify(player).sendActionBar(Component.empty());
 	}
 
@@ -554,11 +552,11 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
+			when(stopwatchItem.getState(otherHandItem)).thenReturn(StopwatchItem.State.NONE);
 			when(stopwatchItem.isActive(otherHandItem)).thenReturn(false);
 			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
 			when(inventory.getItemInMainHand()).thenReturn(otherHandItem);
@@ -573,8 +571,8 @@ class StopwatchTaskTest {
 		verify(inventory).setItem(1, stopwatch);
 		verify(inventory, never()).setItem(anyInt(), eq(null));
 		verify(soundManager).stopTicking(player);
-		verify(world, never()).playSound(any(Location.class), anyString(), any(SoundCategory.class), anyFloat(), anyFloat());
-		verify(world, never()).spawnParticle(any(Particle.class), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
+		verify(player, never()).playSound(any(Location.class), eq("minecraft:entity.item.break"), any(SoundCategory.class), anyFloat(), anyFloat());
+		verify(player, never()).spawnParticle(any(Particle.class), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
 		verify(player).sendMessage(cancelledMessage);
 	}
 
@@ -601,12 +599,11 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
-			when(stopwatchItem.isActive(otherHandItem)).thenReturn(false);
+			when(stopwatchItem.getState(otherHandItem)).thenReturn(StopwatchItem.State.NONE);
 			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
 			when(stopwatchItem.isActive(inactiveOffhand)).thenReturn(false);
 			when(stopwatchItem.isActive(inactiveCursor)).thenReturn(false);
@@ -647,12 +644,11 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
-			when(stopwatchItem.isActive(otherHandItem)).thenReturn(false);
+			when(stopwatchItem.getState(otherHandItem)).thenReturn(StopwatchItem.State.NONE);
 			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
 			when(stopwatchItem.isActive(offhandActive)).thenReturn(true);
 			when(stopwatchItem.isActive(cursorActive)).thenReturn(true);
@@ -693,8 +689,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
@@ -707,11 +702,11 @@ class StopwatchTaskTest {
 		}
 
 		// Then
-		verify(world).playSound(new Location(world, 0.5, 65.0, 0.5), "minecraft:entity.item.break", SoundCategory.PLAYERS, 1f, 1f);
-		verify(world).spawnParticle(Particle.CRIT, new Location(world, 0.5, 66.0, 0.5), 30, 0.3, 0.3, 0.3, 0.05);
+		verify(player).playSound(new Location(world, 0.5, 65.0, 0.5), "minecraft:entity.item.break", SoundCategory.PLAYERS, 1f, 1f);
+		verify(player).spawnParticle(Particle.CRIT, new Location(world, 0.5, 66.0, 0.5), 30, 0.3, 0.3, 0.3, 0.05);
 		verify(soundManager).stopTicking(player);
 		verify(player).sendMessage(brokeMsg);
-		verify(player).sendActionBar(Component.text("00:00:00.050", NamedTextColor.GREEN));
+		verify(player).sendActionBar(Component.text("00:00:00.000", NamedTextColor.GREEN));
 		verify(player).sendActionBar(Component.empty());
 	}
 
@@ -736,8 +731,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
@@ -749,8 +743,8 @@ class StopwatchTaskTest {
 		verify(soundManager).stopTicking(player);
 		verify(player).sendMessage(cancelMsg);
 		verify(player).sendActionBar(Component.empty());
-		verify(world, never()).playSound(any(Location.class), anyString(), any(SoundCategory.class), anyFloat(), anyFloat());
-		verify(world, never()).spawnParticle(any(Particle.class), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
+		verify(player, never()).playSound(any(Location.class), eq("minecraft:entity.item.break"), any(SoundCategory.class), anyFloat(), anyFloat());
+		verify(player, never()).spawnParticle(any(Particle.class), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
 	}
 
 	@Test
@@ -772,8 +766,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
@@ -795,7 +788,7 @@ class StopwatchTaskTest {
 		verify(inventory, never()).setItem(anyInt(), any());
 		verify(inventory, never()).setItemInOffHand(any());
 		verify(player, never()).setItemOnCursor(any());
-		verify(player).sendActionBar(Component.text("00:00:00.050", NamedTextColor.GREEN));
+		verify(player).sendActionBar(Component.text("00:00:00.000", NamedTextColor.GREEN));
 		verify(player).sendActionBar(Component.empty());
 	}
 
@@ -811,8 +804,10 @@ class StopwatchTaskTest {
 		when(player.getWorld()).thenReturn(world);
 
 		Player nearby = mock(Player.class);
+		when(nearby.canSee(player)).thenReturn(true);
 		when(nearby.getLocation()).thenReturn(new Location(world, 3.5, 65.0, 4.5));
 		Player far = mock(Player.class);
+		when(far.canSee(player)).thenReturn(true);
 		when(far.getLocation()).thenReturn(new Location(world, 20.5, 65.0, 0.5));
 		when(world.getPlayers()).thenReturn(List.of(player, nearby, far));
 
@@ -834,12 +829,11 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
 			when(blockBelow.getType()).thenReturn(Material.EMERALD_BLOCK);
 			task.run();
 		}
@@ -896,8 +890,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 		}
@@ -969,8 +962,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
@@ -987,7 +979,7 @@ class StopwatchTaskTest {
 		// Then
 		verify(stopwatchItem).setActive(stopwatch, false);
 		verify(soundManager).stopAll();
-		verify(player).sendActionBar(Component.text("00:00:00.050", NamedTextColor.GREEN));
+		verify(player).sendActionBar(Component.text("00:00:00.000", NamedTextColor.GREEN));
 		verify(player).sendActionBar(Component.empty());
 	}
 
@@ -1009,8 +1001,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
@@ -1040,8 +1031,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
@@ -1074,8 +1064,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 
@@ -1106,8 +1095,7 @@ class StopwatchTaskTest {
 			stubOnlinePlayers(bukkit, List.of(player));
 			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
 
-			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
-			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
 			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
 			task.run();
 		}
@@ -1123,6 +1111,284 @@ class StopwatchTaskTest {
 		// Then
 		verify(soundManager).stopTicking(player);
 		verify(player, never()).sendActionBar(Component.empty());
+	}
+
+	@Test
+	void run_deadPlayerAboveStartBlock_doesNotStartTimer() {
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS, true);
+		when(player.getUniqueId()).thenReturn(playerId);
+		when(player.isDead()).thenReturn(true);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			task.run();
+		}
+
+		verify(stopwatchItem, never()).setActive(any(), anyBoolean());
+		verify(soundManager, never()).startTicking(any(), anyBoolean(), anyFloat());
+	}
+
+	@Test
+	void run_activeTimerPlayerBecomesDead_cleansActiveItemsAndBreaks() {
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS, true);
+		ItemStack stopwatch = mock(ItemStack.class);
+		stubOnlinePlayerBase(stopwatch);
+		when(player.isOnline()).thenReturn(true);
+		when(player.isDead()).thenReturn(false, true);
+		when(player.displayName()).thenReturn(Component.text("Steve"));
+		when(player.getWorld()).thenReturn(world);
+		when(world.getPlayers()).thenReturn(List.of(player));
+		when(localeManager.getComponent(eq(player), anyString(), any())).thenReturn(Component.text("msg"));
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
+
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
+			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
+			task.run();
+
+			when(inventory.getContents()).thenReturn(new ItemStack[] { stopwatch });
+			when(inventory.getItemInOffHand()).thenReturn(null);
+			when(player.getItemOnCursor()).thenReturn(null);
+			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			when(stopwatchItem.isActive(null)).thenReturn(false);
+			task.run();
+		}
+
+		verify(inventory).setItem(0, null);
+		verify(soundManager).stopTicking(player);
+	}
+
+	@Test
+	void cleanActiveItems_destroyTrueAndFalse_removesOrResetsInventoryOffhandAndCursor() {
+		ItemStack activeMain = mock(ItemStack.class);
+		ItemStack activeOff = mock(ItemStack.class);
+		ItemStack activeCursor = mock(ItemStack.class);
+		when(player.getInventory()).thenReturn(inventory);
+		when(inventory.getContents()).thenReturn(new ItemStack[] { activeMain });
+		when(inventory.getItemInOffHand()).thenReturn(activeOff);
+		when(player.getItemOnCursor()).thenReturn(activeCursor);
+		when(stopwatchItem.isActive(activeMain)).thenReturn(true);
+		when(stopwatchItem.isActive(activeOff)).thenReturn(true);
+		when(stopwatchItem.isActive(activeCursor)).thenReturn(true);
+
+		StopwatchTask destroyTask = createTask(1, MESSAGE_RADIUS, true);
+		destroyTask.cleanActiveItems(player);
+		verify(inventory).setItem(0, null);
+		verify(inventory).setItemInOffHand(null);
+		verify(player).setItemOnCursor(null);
+
+		StopwatchTask resetTask = createTask(1, MESSAGE_RADIUS, false);
+		resetTask.cleanActiveItems(player);
+		verify(stopwatchItem).setActive(activeMain, false);
+		verify(inventory).setItem(0, activeMain);
+		verify(stopwatchItem).setActive(activeOff, false);
+		verify(inventory).setItemInOffHand(activeOff);
+		verify(stopwatchItem).setActive(activeCursor, false);
+		verify(player).setItemOnCursor(activeCursor);
+	}
+
+	@Test
+	void run_spectatorPlayerAboveStartBlock_doesNotStartTimer() {
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS, true);
+		when(player.getUniqueId()).thenReturn(playerId);
+		when(player.getGameMode()).thenReturn(GameMode.SPECTATOR);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			task.run();
+		}
+
+		verify(stopwatchItem, never()).setActive(any(), anyBoolean());
+		verify(soundManager, never()).startTicking(any(), anyBoolean(), anyFloat());
+	}
+
+	@Test
+	void run_activeTimerPlayerEntersSpectator_cleansActiveItemsAndBreaks() {
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS, true);
+		ItemStack stopwatch = mock(ItemStack.class);
+		stubOnlinePlayerBase(stopwatch);
+		when(player.isOnline()).thenReturn(true);
+		when(player.getGameMode()).thenReturn(GameMode.SURVIVAL, GameMode.SPECTATOR);
+		when(player.displayName()).thenReturn(Component.text("Steve"));
+		when(player.getWorld()).thenReturn(world);
+		when(world.getPlayers()).thenReturn(List.of(player));
+		when(localeManager.getComponent(eq(player), anyString(), any())).thenReturn(Component.text("msg"));
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
+
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
+			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
+			task.run();
+
+			when(inventory.getContents()).thenReturn(new ItemStack[] { stopwatch });
+			when(inventory.getItemInOffHand()).thenReturn(null);
+			when(player.getItemOnCursor()).thenReturn(null);
+			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
+			when(stopwatchItem.isActive(null)).thenReturn(false);
+			task.run();
+		}
+
+		verify(inventory).setItem(0, null);
+		verify(soundManager).stopTicking(player);
+	}
+
+	@Test
+	void run_stackedIdleStopwatchesAmountGreaterThanOne_doesNotStartTimer() {
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS, true);
+		ItemStack stackedStopwatches = mock(ItemStack.class);
+		when(stackedStopwatches.getAmount()).thenReturn(2);
+		when(player.getUniqueId()).thenReturn(playerId);
+		when(player.getInventory()).thenReturn(inventory);
+		when(inventory.getItemInMainHand()).thenReturn(stackedStopwatches);
+		when(stopwatchItem.getState(stackedStopwatches)).thenReturn(StopwatchItem.State.IDLE);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			task.run();
+		}
+
+		verify(stopwatchItem, never()).setActive(any(), anyBoolean());
+		verify(soundManager, never()).startTicking(any(), anyBoolean(), anyFloat());
+	}
+
+	@Test
+	void run_depthZeroShallowBlockAtFeet_startsAndFinishesTimer() {
+		PluginConfig config = new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"en",
+			Set.of(Material.HEAVY_WEIGHTED_PRESSURE_PLATE),
+			Set.of(Material.WHITE_CARPET),
+			0,
+			true,
+			true,
+			1,
+			MESSAGE_RADIUS,
+			"minecraft",
+			true,
+			0.25f,
+			8L,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
+		);
+		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, preferences, config);
+		ItemStack stopwatch = mock(ItemStack.class);
+		Block feetBlock = mock(Block.class);
+		when(player.getUniqueId()).thenReturn(playerId);
+		when(player.isOnline()).thenReturn(true);
+		when(player.hasPermission("stopwatch.use")).thenReturn(true);
+		when(player.getInventory()).thenReturn(inventory);
+		when(inventory.getItemInMainHand()).thenReturn(stopwatch);
+		when(player.getLocation()).thenAnswer(inv -> new Location(world, 0.5, 64.0, 0.5));
+		when(world.getBlockAt(new Location(world, 0.5, 64.0, 0.5))).thenReturn(feetBlock);
+		when(player.displayName()).thenReturn(Component.text("Steve"));
+		when(player.getWorld()).thenReturn(world);
+		when(world.getPlayers()).thenReturn(List.of(player));
+		when(localeManager.getComponent(eq(player), anyString(), any())).thenReturn(Component.text("msg"));
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
+
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
+			when(feetBlock.getType()).thenReturn(Material.HEAVY_WEIGHTED_PRESSURE_PLATE);
+			task.run();
+
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
+			when(feetBlock.getType()).thenReturn(Material.WHITE_CARPET);
+			task.run();
+		}
+
+		verify(stopwatchItem).setActive(stopwatch, true);
+		verify(stopwatchItem).setActive(stopwatch, false);
+		verify(player).sendActionBar(Component.text("00:00:00.050", NamedTextColor.GREEN));
+	}
+
+	@Test
+	void run_vanishedPlayerStartsAndBreaks_hidesMessagesSoundAndParticlesFromPlayersWhoCannotSee() {
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS, true);
+		ItemStack stopwatch = mock(ItemStack.class);
+		stubOnlinePlayerBase(stopwatch);
+		when(player.isOnline()).thenReturn(true);
+		when(player.displayName()).thenReturn(Component.text("VanishedStaff"));
+		when(player.getWorld()).thenReturn(world);
+
+		Player cannotSee = mock(Player.class);
+		when(cannotSee.canSee(player)).thenReturn(false);
+
+		Player canSee = mock(Player.class);
+		when(canSee.canSee(player)).thenReturn(true);
+		when(canSee.getLocation()).thenReturn(new Location(world, 2.5, 65.0, 0.5));
+
+		when(world.getPlayers()).thenReturn(List.of(player, cannotSee, canSee));
+		when(localeManager.getComponent(any(), anyString(), any())).thenReturn(Component.text("msg"));
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
+
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
+			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
+			task.run();
+
+			task.breakStopwatch(player);
+		}
+
+		verify(cannotSee, never()).sendMessage(any(Component.class));
+		verify(cannotSee, never()).playSound(any(Location.class), anyString(), any(SoundCategory.class), anyFloat(), anyFloat());
+		verify(cannotSee, never()).spawnParticle(any(Particle.class), any(Location.class), anyInt(), anyDouble(), anyDouble(), anyDouble(), anyDouble());
+		verify(canSee, times(2)).sendMessage(any(Component.class));
+		verify(canSee).playSound(new Location(world, 0.5, 65.0, 0.5), "minecraft:entity.item.break", SoundCategory.PLAYERS, 1f, 1f);
+		verify(canSee).spawnParticle(Particle.CRIT, new Location(world, 0.5, 66.0, 0.5), 30, 0.3, 0.3, 0.3, 0.05);
+	}
+
+	@Test
+	void refreshActionBar_activePlayerDisabledAndReEnabled_clearsOrRendersCurrentTickImmediately() {
+		StopwatchTask task = createTask(20, MESSAGE_RADIUS, true);
+		ItemStack stopwatch = mock(ItemStack.class);
+		stubOnlinePlayerBase(stopwatch);
+		when(player.isOnline()).thenReturn(true);
+		when(player.displayName()).thenReturn(Component.text("Steve"));
+		when(player.getWorld()).thenReturn(world);
+		when(world.getPlayers()).thenReturn(List.of(player));
+		when(localeManager.getComponent(eq(player), anyString(), any())).thenReturn(Component.text("msg"));
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+			bukkit.when(() -> Bukkit.getPlayer(playerId)).thenReturn(player);
+
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.IDLE);
+			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
+			task.run(); // T=0
+
+			when(stopwatchItem.getState(stopwatch)).thenReturn(StopwatchItem.State.ACTIVE);
+			when(blockBelow.getType()).thenReturn(Material.STONE);
+			task.run(); // T=1 (freq=20 so not sent by tick)
+		}
+
+		when(preferences.isActionBarEnabled(eq(player), any())).thenReturn(false);
+		task.refreshActionBar(player);
+		verify(player).sendActionBar(Component.empty());
+
+		when(preferences.isActionBarEnabled(eq(player), any())).thenReturn(true);
+		when(preferences.getActionBarFormat(eq(player), any())).thenReturn(PluginConfig.TimeFormat.TICKS);
+		when(preferences.getActionBarColor(eq(player), any())).thenReturn(PluginConfig.ActionBarColor.GOLD);
+		task.refreshActionBar(player);
+		verify(player).sendActionBar(Component.text("1t", NamedTextColor.GOLD));
+	}
+
+	@Test
+	void refreshActionBar_inactivePlayer_doesNothing() {
+		StopwatchTask task = createTask(1, MESSAGE_RADIUS, true);
+		when(player.getUniqueId()).thenReturn(playerId);
+
+		task.refreshActionBar(player);
+
+		verify(player, never()).sendActionBar(any(Component.class));
 	}
 
 	@Test

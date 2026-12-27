@@ -2,6 +2,7 @@ package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -24,6 +25,8 @@ public class StopwatchTask implements Runnable {
 
 	static final String START_STOP_SOUND = "minecraft:block.note_block.hat";
 	static final String BREAK_SOUND = "minecraft:entity.item.break";
+	private static final double BREAK_SOUND_RADIUS_SQUARED = 16.0 * 16.0;
+	private static final double BREAK_PARTICLE_RADIUS_SQUARED = 32.0 * 32.0;
 
 	private final Set<UUID> activeTimers = new HashSet<>();
 	private final Map<UUID, Integer> playerTicks = new HashMap<>();
@@ -60,22 +63,35 @@ public class StopwatchTask implements Runnable {
 	public void run() {
 		for (Player player : Bukkit.getOnlinePlayers()) {
 			UUID playerId = player.getUniqueId();
-			ItemStack mainHand = player.getInventory().getItemInMainHand();
 			boolean hasActiveTimer = activeTimers.contains(playerId);
 
+			if (player.isDead() || player.getGameMode() == GameMode.SPECTATOR) {
+				if (hasActiveTimer)
+					handleExtraFinish(player);
+				continue;
+			}
+
+			ItemStack mainHand = player.getInventory().getItemInMainHand();
+			StopwatchItem.State state = stopwatchItem.getState(mainHand);
+
 			if (hasActiveTimer) {
-				if (!stopwatchItem.isActive(mainHand)) {
+				if (state != StopwatchItem.State.ACTIVE) {
 					handleExtraFinish(player);
 					continue;
 				}
-				Block blockBelow = player.getLocation().subtract(0, config.blockOffsetY(), 0).getBlock();
-				if (config.finishBlocks().contains(blockBelow.getType()))
-					handleFinish(player, mainHand);
-			} else if (stopwatchItem.isStopwatch(mainHand) && !stopwatchItem.isActive(mainHand)) {
-				if (!player.hasPermission("stopwatch.use"))
+				int ticks = playerTicks.getOrDefault(playerId, 0) + 1;
+				playerTicks.put(playerId, ticks);
+
+				if (isOnTriggerBlock(player, config.finishBlocks())) {
+					handleFinish(player, mainHand, ticks);
 					continue;
-				Block blockBelow = player.getLocation().subtract(0, config.blockOffsetY(), 0).getBlock();
-				if (config.startBlocks().contains(blockBelow.getType()))
+				}
+				if (ticks % config.updateFrequency() == 0 && preferences.isActionBarEnabled(player, config))
+					sendTimerActionBar(player, ticks);
+			} else if (state == StopwatchItem.State.IDLE) {
+				if (mainHand.getAmount() > 1 || !player.hasPermission("stopwatch.use"))
+					continue;
+				if (isOnTriggerBlock(player, config.startBlocks()))
 					handleStart(player, mainHand);
 			}
 		}
@@ -91,9 +107,7 @@ public class StopwatchTask implements Runnable {
 				iterator.remove();
 				playerTicks.remove(uuid);
 				soundManager.stopTicking(uuid);
-				continue;
 			}
-			tick(player);
 		}
 	}
 
@@ -106,6 +120,24 @@ public class StopwatchTask implements Runnable {
 		stopTimerAndBroadcast(player, "stopwatch.cancelled");
 	}
 
+	public void cleanActiveItems(Player player) {
+		if (config.destroyOnBreak())
+			removeActiveItemsInInventory(player);
+		else
+			resetActiveItemsInInventory(player);
+	}
+
+	public void handleExtraFinish(Player player) {
+		if (!config.destroyOnBreak()) {
+			resetActiveItemsInInventory(player);
+			cancelStopwatch(player);
+			return;
+		}
+
+		removeActiveItemsInInventory(player);
+		breakStopwatch(player);
+	}
+
 	public void refreshSound(Player player) {
 		if (!activeTimers.contains(player.getUniqueId()))
 			return;
@@ -115,6 +147,19 @@ public class StopwatchTask implements Runnable {
 			preferences.isTickSoundEnabled(player, config),
 			preferences.getTickSoundVolume(player, config)
 		);
+	}
+
+	public void refreshActionBar(Player player) {
+		if (!activeTimers.contains(player.getUniqueId()))
+			return;
+
+		if (!preferences.isActionBarEnabled(player, config)) {
+			player.sendActionBar(Component.empty());
+			return;
+		}
+
+		int ticks = playerTicks.getOrDefault(player.getUniqueId(), 0);
+		sendTimerActionBar(player, ticks);
 	}
 
 	public void resetPlayer(Player player) {
@@ -156,12 +201,17 @@ public class StopwatchTask implements Runnable {
 		return true;
 	}
 
-	private void tick(Player player) {
-		int ticks = playerTicks.getOrDefault(player.getUniqueId(), 0) + 1;
-		playerTicks.put(player.getUniqueId(), ticks);
+	private boolean isOnTriggerBlock(Player player, Set<Material> triggerBlocks) {
+		Location location = player.getLocation();
+		if (config.blockDepth() == 0) {
+			Block feetBlock = location.getBlock();
+			if (feetBlock != null && triggerBlocks.contains(feetBlock.getType()))
+				return true;
+		}
 
-		if (ticks % config.updateFrequency() == 0 && preferences.isActionBarEnabled(player, config))
-			sendTimerActionBar(player, ticks);
+		Block blockBelow = location.clone().subtract(0, config.blockOffsetY(), 0).getBlock();
+
+		return blockBelow != null && triggerBlocks.contains(blockBelow.getType());
 	}
 
 	private void sendTimerActionBar(Player player, int ticks) {
@@ -179,8 +229,11 @@ public class StopwatchTask implements Runnable {
 		double radiusSquared = (double) messageRadius * messageRadius;
 		Location center = centerPlayer.getLocation();
 		for (Player other : centerPlayer.getWorld().getPlayers()) {
-			if (!other.equals(centerPlayer) && other.getLocation().distanceSquared(center) <= radiusSquared)
+			if (!other.equals(centerPlayer)
+				&& other.canSee(centerPlayer)
+				&& other.getLocation().distanceSquared(center) <= radiusSquared) {
 				other.sendMessage(messageForRecipient.apply(other));
+			}
 		}
 	}
 
@@ -195,13 +248,14 @@ public class StopwatchTask implements Runnable {
 		stopwatchItem.setActive(item, true);
 
 		player.playSound(player.getLocation(), START_STOP_SOUND, SoundCategory.MASTER, 1f, 2f);
+		if (preferences.isActionBarEnabled(player, config))
+			sendTimerActionBar(player, 0);
 
 		Map<String, Component> placeholders = Map.of("%player_name%", player.displayName());
 		broadcastMessage(player, recipient -> localeManager.getComponent(recipient, "stopwatch.start", placeholders));
 	}
 
-	private void handleFinish(Player player, ItemStack item) {
-		int finalTicks = playerTicks.getOrDefault(player.getUniqueId(), 0);
+	private void handleFinish(Player player, ItemStack item, int finalTicks) {
 		activeTimers.remove(player.getUniqueId());
 		playerTicks.remove(player.getUniqueId());
 		soundManager.stopTicking(player);
@@ -219,13 +273,7 @@ public class StopwatchTask implements Runnable {
 		broadcastMessage(player, recipient -> localeManager.getComponent(recipient, "stopwatch.stop", placeholders));
 	}
 
-	private void handleExtraFinish(Player player) {
-		if (!config.destroyOnBreak()) {
-			resetActiveItemsInInventory(player);
-			cancelStopwatch(player);
-			return;
-		}
-
+	private void removeActiveItemsInInventory(Player player) {
 		PlayerInventory inventory = player.getInventory();
 		ItemStack[] contents = inventory.getContents();
 		for (int i = 0; i < contents.length; i++) {
@@ -238,8 +286,6 @@ public class StopwatchTask implements Runnable {
 
 		if (stopwatchItem.isActive(player.getItemOnCursor()))
 			player.setItemOnCursor(null);
-
-		breakStopwatch(player);
 	}
 
 	private void resetActiveItemsInInventory(Player player) {
@@ -266,7 +312,21 @@ public class StopwatchTask implements Runnable {
 	}
 
 	private void playBreakEffects(Player player) {
-		player.getWorld().playSound(player.getLocation(), BREAK_SOUND, SoundCategory.PLAYERS, 1f, 1f);
-		player.getWorld().spawnParticle(Particle.CRIT, player.getLocation().add(0, 1, 0), 30, 0.3, 0.3, 0.3, 0.05);
+		Location soundLocation = player.getLocation();
+		Location particleLocation = soundLocation.clone().add(0, 1, 0);
+
+		player.playSound(soundLocation, BREAK_SOUND, SoundCategory.PLAYERS, 1f, 1f);
+		player.spawnParticle(Particle.CRIT, particleLocation, 30, 0.3, 0.3, 0.3, 0.05);
+
+		for (Player other : player.getWorld().getPlayers()) {
+			if (other.equals(player) || !other.canSee(player))
+				continue;
+
+			double distanceSquared = other.getLocation().distanceSquared(soundLocation);
+			if (distanceSquared <= BREAK_SOUND_RADIUS_SQUARED)
+				other.playSound(soundLocation, BREAK_SOUND, SoundCategory.PLAYERS, 1f, 1f);
+			if (distanceSquared <= BREAK_PARTICLE_RADIUS_SQUARED)
+				other.spawnParticle(Particle.CRIT, particleLocation, 30, 0.3, 0.3, 0.3, 0.05);
+		}
 	}
 }
