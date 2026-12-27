@@ -9,13 +9,7 @@ import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.io.File;
-import java.util.Arrays;
-import java.util.List;
-
 public final class StopwatchPlugin extends JavaPlugin {
-
-	private static final List<String> BUILT_IN_LOCALES = Arrays.asList("en", "uk", "ru");
 
 	private StopwatchSoundManager soundManager;
 	private LocaleManager localeManager;
@@ -27,7 +21,6 @@ public final class StopwatchPlugin extends JavaPlugin {
 	@Override
 	public void onEnable() {
 		saveDefaultConfig();
-		saveDefaultLangFiles();
 
 		this.stopwatchRecipeKey = new NamespacedKey(this, "stopwatch_recipe");
 		this.stopwatchItem = new StopwatchItem(
@@ -37,15 +30,9 @@ public final class StopwatchPlugin extends JavaPlugin {
 		);
 
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
-		this.localeManager = new LocaleManager(this);
-
+		this.localeManager = new LocaleManager(this, config);
 		this.soundManager = new StopwatchSoundManager(this, config.rpManager());
-		this.stopwatchTask = new StopwatchTask(
-			soundManager,
-			localeManager,
-			stopwatchItem,
-			config
-		);
+		this.stopwatchTask = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
 
 		getServer().getPluginManager().registerEvents(new InventoryListener(stopwatchItem, stopwatchTask), this);
 		getServer().getPluginManager().registerEvents(new StopwatchCraftListener(stopwatchItem, stopwatchRecipeKey), this);
@@ -79,21 +66,11 @@ public final class StopwatchPlugin extends JavaPlugin {
 		Bukkit.removeRecipe(stopwatchRecipeKey);
 
 		reloadConfig();
-		saveDefaultLangFiles();
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
-		localeManager.loadMessages();
-
+		localeManager.reload(config);
 		soundManager.setRpManager(config.rpManager());
 		stopwatchTask.updateConfig(config);
 		createStopwatchRecipe(config);
-	}
-
-	private void saveDefaultLangFiles() {
-		for (String langCode : BUILT_IN_LOCALES) {
-			String fileName = "lang/" + langCode + ".yml";
-			if (!new File(getDataFolder(), fileName).exists())
-				saveResource(fileName, false);
-		}
 	}
 
 	private void createStopwatchRecipe(PluginConfig config) {
@@ -101,7 +78,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 			return;
 
 		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
-		ItemStack item = stopwatchItem.create(localeManager, modelKey);
+		ItemStack item = stopwatchItem.create(localeManager, config, modelKey);
 
 		ShapedRecipe recipe = new ShapedRecipe(stopwatchRecipeKey, item);
 		recipe.shape(

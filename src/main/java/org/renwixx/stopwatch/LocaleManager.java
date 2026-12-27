@@ -1,9 +1,12 @@
 package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextReplacementConfig;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -12,80 +15,138 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public class LocaleManager {
 
-	private static final String DEFAULT_LOCALE = "en";
+	private static final String FALLBACK_LOCALE = "en";
+	private static final List<String> BUILT_IN_LOCALES = List.of("en", "ru", "uk");
 	private static final String COLOR_CODES = "0123456789AaBbCcDdEeFfKkLlMmNnOoRrXx";
 
 	private final JavaPlugin plugin;
-	private FileConfiguration messagesConfig;
+	private final Map<String, FileConfiguration> locales = new HashMap<>();
+	private PluginConfig.LocaleMode mode = PluginConfig.LocaleMode.AUTO;
+	private String defaultLocale = FALLBACK_LOCALE;
 
-	public LocaleManager(JavaPlugin plugin) {
+	public LocaleManager(JavaPlugin plugin, PluginConfig config) {
 		this.plugin = plugin;
-		loadMessages();
+		reload(config);
 	}
 
-	public void loadMessages() {
-		String locale = plugin.getConfig().getString("locale", DEFAULT_LOCALE);
-		if (locale == null || locale.isBlank())
-			locale = DEFAULT_LOCALE;
+	public void reload(PluginConfig config) {
+		locales.clear();
+		this.mode = config.localeMode();
+		this.defaultLocale = config.defaultLocale();
 
-		String resourcePath = "lang/" + locale + ".yml";
-		File langFile = new File(plugin.getDataFolder(), resourcePath);
+		for (String code : BUILT_IN_LOCALES)
+			loadLocale(code);
 
-		if (!langFile.exists()) {
-			if (hasResource(resourcePath)) {
-				plugin.getLogger().warning("Language file '" + resourcePath + "' not found. Creating from defaults...");
-				plugin.saveResource(resourcePath, false);
-			} else {
-				plugin.getLogger().warning("Unknown locale '" + locale + "'. Falling back to '" + DEFAULT_LOCALE + "'.");
-				resourcePath = "lang/" + DEFAULT_LOCALE + ".yml";
-				langFile = new File(plugin.getDataFolder(), resourcePath);
-				if (!langFile.exists() && hasResource(resourcePath))
-					plugin.saveResource(resourcePath, false);
+		File langDir = new File(plugin.getDataFolder(), "lang");
+		File[] files = langDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
+		if (files != null) {
+			for (File file : files) {
+				String fileName = file.getName();
+				String code = fileName.substring(0, fileName.length() - 4).toLowerCase(Locale.ROOT);
+				if (!locales.containsKey(code))
+					loadLocale(code);
 			}
 		}
 
-		messagesConfig = YamlConfiguration.loadConfiguration(langFile);
-		applyDefaults(resourcePath);
+		if (!locales.containsKey(defaultLocale)) {
+			plugin.getLogger().warning("Unknown default locale '" + defaultLocale + "'. Falling back to '" + FALLBACK_LOCALE + "'.");
+			this.defaultLocale = FALLBACK_LOCALE;
+		}
+	}
+
+	public String resolveLocale(CommandSender receiver) {
+		if (mode == PluginConfig.LocaleMode.FIXED || !(receiver instanceof Player player))
+			return defaultLocale;
+
+		Locale clientLocale = player.locale();
+		if (clientLocale == null)
+			return defaultLocale;
+
+		String fullTag = clientLocale.toString().toLowerCase(Locale.ROOT);
+		if (locales.containsKey(fullTag))
+			return fullTag;
+
+		String language = clientLocale.getLanguage().toLowerCase(Locale.ROOT);
+		if (locales.containsKey(language))
+			return language;
+
+		return defaultLocale;
 	}
 
 	public String getString(String key) {
-		String message = messagesConfig.getString(key);
-		if (message == null)
+		return getStringForLocale(defaultLocale, key);
+	}
+
+	public String getString(CommandSender receiver, String key) {
+		return getStringForLocale(resolveLocale(receiver), key);
+	}
+
+	public Component getComponent(String key) {
+		return LegacyComponentSerializer.legacySection().deserialize(getString(key));
+	}
+
+	public Component getComponent(String key, Map<String, Component> placeholders) {
+		return applyPlaceholders(getComponent(key), placeholders);
+	}
+
+	public Component getComponent(CommandSender receiver, String key) {
+		return LegacyComponentSerializer.legacySection().deserialize(getString(receiver, key));
+	}
+
+	public Component getComponent(CommandSender receiver, String key, Map<String, Component> placeholders) {
+		return applyPlaceholders(getComponent(receiver, key), placeholders);
+	}
+
+	private String getStringForLocale(String localeCode, String key) {
+		String raw = lookup(localeCode, key);
+		if (raw == null && !localeCode.equals(defaultLocale))
+			raw = lookup(defaultLocale, key);
+		if (raw == null && !FALLBACK_LOCALE.equals(defaultLocale) && !FALLBACK_LOCALE.equals(localeCode))
+			raw = lookup(FALLBACK_LOCALE, key);
+		if (raw == null)
 			return "§cMissing translation for key: " + key;
 
-		return translateColorCodes(message);
+		return translateColorCodes(raw);
 	}
 
-	public String getString(String key, String... placeholders) {
-		String message = getString(key);
-		if (placeholders.length % 2 != 0)
-			return message;
+	private String lookup(String localeCode, String key) {
+		FileConfiguration config = locales.get(localeCode);
+		if (config == null)
+			return null;
 
-		for (int i = 0; i < placeholders.length; i += 2) {
-			if (placeholders[i] != null && placeholders[i + 1] != null)
-				message = message.replace(placeholders[i], placeholders[i + 1]);
-		}
-
-		return message;
+		return config.getString(key);
 	}
 
-	public Component getComponent(String key, String... placeholders) {
-		String text = placeholders.length == 0 ? getString(key) : getString(key, placeholders);
+	private void loadLocale(String localeCode) {
+		String resourcePath = "lang/" + localeCode + ".yml";
+		File langFile = new File(plugin.getDataFolder(), resourcePath);
 
-		return LegacyComponentSerializer.legacySection().deserialize(text);
+		if (!langFile.exists() && hasResource(resourcePath))
+			plugin.saveResource(resourcePath, false);
+
+		FileConfiguration config = langFile.exists()
+			? YamlConfiguration.loadConfiguration(langFile)
+			: new YamlConfiguration();
+
+		applyDefaults(config, resourcePath);
+		locales.put(localeCode, config);
 	}
 
-	private void applyDefaults(String resourcePath) {
-		String defaultPath = "lang/" + DEFAULT_LOCALE + ".yml";
-		try (InputStream stream = openResourceOrFallback(resourcePath, defaultPath)) {
+	private void applyDefaults(FileConfiguration config, String resourcePath) {
+		String fallbackPath = "lang/" + FALLBACK_LOCALE + ".yml";
+		try (InputStream stream = openResourceOrFallback(resourcePath, fallbackPath)) {
 			if (stream == null)
 				return;
 
 			try (Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
-				messagesConfig.setDefaults(YamlConfiguration.loadConfiguration(reader));
+				config.setDefaults(YamlConfiguration.loadConfiguration(reader));
 			}
 		} catch (IOException e) {
 			plugin.getLogger().warning("Failed to load default locale resource: " + e.getMessage());
@@ -106,6 +167,25 @@ public class LocaleManager {
 		} catch (IOException ignored) {
 			return false;
 		}
+	}
+
+	private static Component applyPlaceholders(Component base, Map<String, Component> placeholders) {
+		if (placeholders == null || placeholders.isEmpty())
+			return base;
+
+		Component result = base;
+		for (Map.Entry<String, Component> entry : placeholders.entrySet()) {
+			if (entry.getKey() == null || entry.getValue() == null)
+				continue;
+
+			TextReplacementConfig replacement = TextReplacementConfig.builder()
+				.matchLiteral(entry.getKey())
+				.replacement(entry.getValue())
+				.build();
+			result = result.replaceText(replacement);
+		}
+
+		return result;
 	}
 
 	private static String translateColorCodes(String text) {

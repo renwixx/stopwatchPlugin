@@ -1,5 +1,7 @@
 package org.renwixx.stopwatch;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
@@ -8,9 +10,9 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.lang.reflect.Method;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -32,31 +34,50 @@ public class StopwatchItem {
 		this.uniqueIdKey = uniqueIdKey;
 	}
 
-	public ItemStack create(LocaleManager localeManager, NamespacedKey modelKey) {
+	public ItemStack create(LocaleManager localeManager, PluginConfig config, NamespacedKey modelKey) {
 		ItemStack item = new ItemStack(Material.CLOCK);
 		ItemMeta meta = item.getItemMeta();
 		if (meta == null)
 			return item;
 
-		meta.setDisplayName(localeManager.getString("lore.name"));
-		List<String> lore = Arrays.asList(
-			localeManager.getString("lore.text-1"),
-			localeManager.getString("lore.text-2-1") + localeManager.getString("lore.text-2-2"),
-			localeManager.getString("lore.text-3-1") + localeManager.getString("lore.text-3-2"),
-			" ",
-			localeManager.getString("lore.text-4")
-		);
-		meta.setLore(lore);
+		applyMeta(meta, localeManager, config, modelKey);
+		item.setItemMeta(meta);
+
+		return item;
+	}
+
+	void applyMeta(ItemMeta meta, LocaleManager localeManager, PluginConfig config, NamespacedKey modelKey) {
+		meta.displayName(withoutDefaultItalic(localeManager.getComponent("lore.name")));
+		meta.lore(buildLore(localeManager, config));
 		meta.setCustomModelData(IDLE_MODEL_DATA);
 		applyItemModel(meta, modelKey);
 
 		PersistentDataContainer pdc = meta.getPersistentDataContainer();
 		pdc.set(idKey, PersistentDataType.BYTE, (byte) 1);
 		pdc.set(activeKey, PersistentDataType.BYTE, (byte) 0);
+	}
 
-		item.setItemMeta(meta);
+	List<Component> buildLore(LocaleManager localeManager, PluginConfig config) {
+		Component depthLine = config.blockDepth() == 0
+			? localeManager.getComponent("lore.text-1-direct")
+			: localeManager.getComponent("lore.text-1", Map.of("%depth%", Component.text(config.blockDepth())));
 
-		return item;
+		Component startLine = localeManager.getComponent(
+			"lore.text-2",
+			Map.of("%start_block%", blockTranslation(config.startBlock()))
+		);
+		Component finishLine = localeManager.getComponent(
+			"lore.text-3",
+			Map.of("%finish_block%", blockTranslation(config.finishBlock()))
+		);
+
+		return List.of(
+			withoutDefaultItalic(depthLine),
+			withoutDefaultItalic(startLine),
+			withoutDefaultItalic(finishLine),
+			Component.text(" "),
+			withoutDefaultItalic(localeManager.getComponent("lore.text-4"))
+		);
 	}
 
 	public boolean isStopwatch(ItemStack item) {
@@ -111,6 +132,11 @@ public class StopwatchItem {
 		item.setItemMeta(meta);
 	}
 
+	static Component blockTranslation(Material block) {
+		// "block.minecraft.<id>" works identically across MC 1.17.1-1.21.4+ without newer Bukkit methods.
+		return Component.translatable("block.minecraft." + block.getKey().getKey());
+	}
+
 	public static NamespacedKey resolveModelKey(String rpManager, Logger logger) {
 		String namespace = rpManager == null ? "" : rpManager.trim().toLowerCase(Locale.ROOT);
 		while (namespace.endsWith(":"))
@@ -138,6 +164,13 @@ public class StopwatchItem {
 			SET_ITEM_MODEL.invoke(meta, modelKey);
 		} catch (ReflectiveOperationException ignored) {
 		}
+	}
+
+	private static Component withoutDefaultItalic(Component component) {
+		if (component.decoration(TextDecoration.ITALIC) != TextDecoration.State.NOT_SET)
+			return component;
+
+		return component.decoration(TextDecoration.ITALIC, false);
 	}
 
 	private static Method findSetItemModelMethod() {

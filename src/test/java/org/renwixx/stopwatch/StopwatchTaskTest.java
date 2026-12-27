@@ -2,7 +2,6 @@ package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -24,12 +23,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -71,19 +72,33 @@ class StopwatchTaskTest {
 	}
 
 	@Test
-	void run_idleStopwatchAboveDiamondBlock_startsTimerSetsActiveAndPlaysSound() {
-		// Given
-		StopwatchTask task = createTask(2, MESSAGE_RADIUS);
+	void run_idleStopwatchAboveConfiguredStartBlockAtCustomDepth_startsTimer() {
+		// Given: depth = 0 -> checks block directly underfoot (65.0 - 0.5 = 64.5)
+		PluginConfig config = new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"en",
+			Material.GOLD_BLOCK,
+			Material.IRON_BLOCK,
+			0,
+			2,
+			MESSAGE_RADIUS,
+			"minecraft"
+		);
+		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
 		ItemStack stopwatch = mock(ItemStack.class);
-		stubOnlinePlayerBase(stopwatch);
+		when(player.getUniqueId()).thenReturn(playerId);
 		when(player.isOnline()).thenReturn(true);
+		when(player.getInventory()).thenReturn(inventory);
+		when(inventory.getItemInMainHand()).thenReturn(stopwatch);
+		when(player.getLocation()).thenAnswer(inv -> new Location(world, 0.5, 65.0, 0.5));
+		when(world.getBlockAt(new Location(world, 0.5, 64.5, 0.5))).thenReturn(blockBelow);
 		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
 		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
-		when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
-		when(player.getDisplayName()).thenReturn("Steve");
+		when(blockBelow.getType()).thenReturn(Material.GOLD_BLOCK);
+		when(player.displayName()).thenReturn(Component.text("Steve"));
 		when(player.getWorld()).thenReturn(world);
 		when(world.getPlayers()).thenReturn(List.of(player));
-		when(localeManager.getComponent("stopwatch.start", "%player_name%", "Steve"))
+		when(localeManager.getComponent(eq(player), eq("stopwatch.start"), eq(Map.of("%player_name%", Component.text("Steve")))))
 			.thenReturn(Component.text("Steve started"));
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -101,7 +116,7 @@ class StopwatchTaskTest {
 	}
 
 	@Test
-	void run_idleStopwatchAboveDiamondBlock_broadcastsOnlyWithinSphericalRadius() {
+	void run_idleStopwatchAboveStartBlock_broadcastsLocalizedMessagePerRecipientWithinSphere() {
 		// Given
 		StopwatchTask task = createTask(2, MESSAGE_RADIUS);
 		ItemStack stopwatch = mock(ItemStack.class);
@@ -110,7 +125,7 @@ class StopwatchTaskTest {
 		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
 		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
 		when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
-		when(player.getDisplayName()).thenReturn("Steve");
+		when(player.displayName()).thenReturn(Component.text("Steve"));
 		when(player.getWorld()).thenReturn(world);
 
 		Player insidePlayer = mock(Player.class);
@@ -123,8 +138,11 @@ class StopwatchTaskTest {
 
 		when(world.getPlayers()).thenReturn(List.of(player, insidePlayer, cornerOutsidePlayer));
 
-		Component expectedMessage = Component.text("Steve started");
-		when(localeManager.getComponent("stopwatch.start", "%player_name%", "Steve")).thenReturn(expectedMessage);
+		Map<String, Component> placeholders = Map.of("%player_name%", Component.text("Steve"));
+		Component selfMessage = Component.text("Steve started");
+		Component nearbyLocalizedMessage = Component.text("Steve запустил секундомер");
+		when(localeManager.getComponent(player, "stopwatch.start", placeholders)).thenReturn(selfMessage);
+		when(localeManager.getComponent(insidePlayer, "stopwatch.start", placeholders)).thenReturn(nearbyLocalizedMessage);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
 			stubOnlinePlayers(bukkit, List.of(player));
@@ -135,13 +153,13 @@ class StopwatchTaskTest {
 		}
 
 		// Then
-		verify(player, times(1)).sendMessage(expectedMessage);
-		verify(insidePlayer, times(1)).sendMessage(expectedMessage);
+		verify(player, times(1)).sendMessage(selfMessage);
+		verify(insidePlayer, times(1)).sendMessage(nearbyLocalizedMessage);
 		verify(cornerOutsidePlayer, never()).sendMessage(any(Component.class));
 	}
 
 	@Test
-	void run_idleStopwatchAboveNonDiamondBlock_doesNotStartTimer() {
+	void run_idleStopwatchAboveNonStartBlock_doesNotStartTimer() {
 		// Given
 		StopwatchTask task = createTask(2, MESSAGE_RADIUS);
 		ItemStack stopwatch = mock(ItemStack.class);
@@ -170,10 +188,10 @@ class StopwatchTaskTest {
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
-		when(player.getDisplayName()).thenReturn("Steve");
+		when(player.displayName()).thenReturn(Component.text("Steve"));
 		when(player.getWorld()).thenReturn(world);
 		when(world.getPlayers()).thenReturn(List.of(player));
-		when(localeManager.getComponent("stopwatch.start", "%player_name%", "Steve"))
+		when(localeManager.getComponent(eq(player), eq("stopwatch.start"), eq(Map.of("%player_name%", Component.text("Steve")))))
 			.thenReturn(Component.text("Steve started"));
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -200,23 +218,38 @@ class StopwatchTaskTest {
 	}
 
 	@Test
-	void run_activeStopwatchAboveEmeraldBlock_finishesTimerResetsActiveAndBroadcastsExactTime() {
+	void run_activeStopwatchAboveConfiguredFinishBlock_finishesTimerResetsActiveAndBroadcastsExactTime() {
 		// Given
-		StopwatchTask task = createTask(100, MESSAGE_RADIUS);
+		PluginConfig config = new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"en",
+			Material.GOLD_BLOCK,
+			Material.IRON_BLOCK,
+			1,
+			100,
+			MESSAGE_RADIUS,
+			"minecraft"
+		);
+		StopwatchTask task = new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
-		when(player.getDisplayName()).thenReturn("Alex");
+		Component alexName = Component.text("Alex");
+		when(player.displayName()).thenReturn(alexName);
 		when(player.getWorld()).thenReturn(world);
 		when(world.getPlayers()).thenReturn(List.of(player));
 		Component startComponent = Component.text("Alex started");
-		Component finishComponent = LegacyComponentSerializer.legacySection().deserialize("Alex stopped at §a00:00:01.000");
-		when(localeManager.getComponent("stopwatch.start", "%player_name%", "Alex")).thenReturn(startComponent);
+		Component finishComponent = Component.text("Alex stopped at 00:00:01.000 (20 ticks)");
+		when(localeManager.getComponent(player, "stopwatch.start", Map.of("%player_name%", alexName)))
+			.thenReturn(startComponent);
 		when(localeManager.getComponent(
+			player,
 			"stopwatch.stop",
-			"%player_name%", "Alex",
-			"%time%", "00:00:01.000",
-			"%ticks%", "20"
+			Map.of(
+				"%player_name%", alexName,
+				"%time%", Component.text("00:00:01.000"),
+				"%ticks%", Component.text(20)
+			)
 		)).thenReturn(finishComponent);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -225,7 +258,7 @@ class StopwatchTaskTest {
 
 			when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
 			when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
-			when(blockBelow.getType()).thenReturn(Material.DIAMOND_BLOCK);
+			when(blockBelow.getType()).thenReturn(Material.GOLD_BLOCK);
 			task.run();
 
 			when(stopwatchItem.isActive(stopwatch)).thenReturn(true);
@@ -233,7 +266,7 @@ class StopwatchTaskTest {
 			for (int i = 0; i < 19; i++)
 				task.run();
 
-			when(blockBelow.getType()).thenReturn(Material.EMERALD_BLOCK);
+			when(blockBelow.getType()).thenReturn(Material.IRON_BLOCK);
 			task.run();
 		}
 
@@ -276,13 +309,14 @@ class StopwatchTaskTest {
 		ItemStack otherHandItem = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
-		when(player.getDisplayName()).thenReturn("Steve");
+		Component steveName = Component.text("Steve");
+		when(player.displayName()).thenReturn(steveName);
 		when(player.getWorld()).thenReturn(world);
 		when(world.getPlayers()).thenReturn(List.of(player));
 		Component brokeMessage = Component.text("Steve broke the stopwatch!");
-		when(localeManager.getComponent("stopwatch.start", "%player_name%", "Steve"))
+		when(localeManager.getComponent(player, "stopwatch.start", Map.of("%player_name%", steveName)))
 			.thenReturn(Component.text("Steve started"));
-		when(localeManager.getComponent("stopwatch.broke", "%player_name%", "Steve"))
+		when(localeManager.getComponent(player, "stopwatch.broke", Map.of("%player_name%", steveName)))
 			.thenReturn(brokeMessage);
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -358,10 +392,11 @@ class StopwatchTaskTest {
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
-		when(player.getDisplayName()).thenReturn("Steve");
+		Component steveName = Component.text("Steve");
+		when(player.displayName()).thenReturn(steveName);
 		when(player.getWorld()).thenReturn(world);
 		when(world.getPlayers()).thenReturn(List.of(player));
-		when(localeManager.getComponent("stopwatch.start", "%player_name%", "Steve"))
+		when(localeManager.getComponent(player, "stopwatch.start", Map.of("%player_name%", steveName)))
 			.thenReturn(Component.text("Steve started"));
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -396,10 +431,11 @@ class StopwatchTaskTest {
 		ItemStack stopwatch = mock(ItemStack.class);
 		stubOnlinePlayerBase(stopwatch);
 		when(player.isOnline()).thenReturn(true);
-		when(player.getDisplayName()).thenReturn("Steve");
+		Component steveName = Component.text("Steve");
+		when(player.displayName()).thenReturn(steveName);
 		when(player.getWorld()).thenReturn(world);
 		when(world.getPlayers()).thenReturn(List.of(player));
-		when(localeManager.getComponent("stopwatch.start", "%player_name%", "Steve"))
+		when(localeManager.getComponent(player, "stopwatch.start", Map.of("%player_name%", steveName)))
 			.thenReturn(Component.text("Steve started"));
 
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {

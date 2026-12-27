@@ -19,6 +19,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 public class StopwatchTask implements Runnable {
 
@@ -103,11 +104,8 @@ public class StopwatchTask implements Runnable {
 			playerTicks.remove(player.getUniqueId());
 			soundManager.stopTicking(player);
 
-			Component breakMessage = localeManager.getComponent(
-				"stopwatch.broke",
-				"%player_name%", player.getDisplayName()
-			);
-			broadcastMessage(player, breakMessage);
+			Map<String, Component> placeholders = Map.of("%player_name%", player.displayName());
+			broadcastMessage(player, recipient -> localeManager.getComponent(recipient, "stopwatch.broke", placeholders));
 		}
 	}
 
@@ -160,8 +158,8 @@ public class StopwatchTask implements Runnable {
 		}
 	}
 
-	private void broadcastMessage(Player centerPlayer, Component message) {
-		centerPlayer.sendMessage(message);
+	private void broadcastMessage(Player centerPlayer, Function<Player, Component> messageForRecipient) {
+		centerPlayer.sendMessage(messageForRecipient.apply(centerPlayer));
 		if (messageRadius <= 0)
 			return;
 
@@ -169,7 +167,7 @@ public class StopwatchTask implements Runnable {
 		Location center = centerPlayer.getLocation();
 		for (Player other : centerPlayer.getWorld().getPlayers()) {
 			if (!other.equals(centerPlayer) && other.getLocation().distanceSquared(center) <= radiusSquared)
-				other.sendMessage(message);
+				other.sendMessage(messageForRecipient.apply(other));
 		}
 	}
 
@@ -181,11 +179,8 @@ public class StopwatchTask implements Runnable {
 
 		player.playSound(player.getLocation(), START_STOP_SOUND, SoundCategory.MASTER, 1f, 2f);
 
-		Component startMessage = localeManager.getComponent(
-			"stopwatch.start",
-			"%player_name%", player.getDisplayName()
-		);
-		broadcastMessage(player, startMessage);
+		Map<String, Component> placeholders = Map.of("%player_name%", player.displayName());
+		broadcastMessage(player, recipient -> localeManager.getComponent(recipient, "stopwatch.start", placeholders));
 	}
 
 	private void handleFinish(Player player, ItemStack item) {
@@ -197,13 +192,12 @@ public class StopwatchTask implements Runnable {
 
 		player.playSound(player.getLocation(), START_STOP_SOUND, SoundCategory.MASTER, 1f, 2f);
 
-		Component finishMessage = localeManager.getComponent(
-			"stopwatch.stop",
-			"%player_name%", player.getDisplayName(),
-			"%time%", formatTime(finalTicks),
-			"%ticks%", Integer.toString(finalTicks)
+		Map<String, Component> placeholders = Map.of(
+			"%player_name%", player.displayName(),
+			"%time%", Component.text(formatTime(finalTicks)),
+			"%ticks%", Component.text(finalTicks)
 		);
-		broadcastMessage(player, finishMessage);
+		broadcastMessage(player, recipient -> localeManager.getComponent(recipient, "stopwatch.stop", placeholders));
 	}
 
 	private void handleExtraFinish(Player player) {

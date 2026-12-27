@@ -1,5 +1,6 @@
 package org.renwixx.stopwatch;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,53 +41,57 @@ class StopwatchCommandTest {
 	@Test
 	void onCommand_withoutAdminPermission_sendsNoPermissionWithoutReloading() {
 		// Given
+		Component noPerm = Component.text("No permission");
 		when(sender.hasPermission("stopwatch.admin")).thenReturn(false);
-		when(localeManager.getString("command.no-permission")).thenReturn("No permission");
+		when(localeManager.getComponent(sender, "command.no-permission")).thenReturn(noPerm);
 
 		// When
 		boolean actual = stopwatchCommand.onCommand(sender, command, "stopwatch", new String[] { "reload" });
 
 		// Then
 		assertThat(actual).isTrue();
-		verify(sender).sendMessage("No permission");
+		verify(sender).sendMessage(noPerm);
 		verify(reloadAction, never()).run();
 	}
 
 	@Test
 	void onCommand_missingArguments_sendsUsageWithoutReloading() {
 		// Given
+		Component usage = Component.text("Usage: /stopwatch reload");
 		when(sender.hasPermission("stopwatch.admin")).thenReturn(true);
-		when(localeManager.getString("command.usage")).thenReturn("Usage: /stopwatch reload");
+		when(localeManager.getComponent(sender, "command.usage")).thenReturn(usage);
 
 		// When
 		boolean actual = stopwatchCommand.onCommand(sender, command, "stopwatch", new String[0]);
 
 		// Then
 		assertThat(actual).isTrue();
-		verify(sender).sendMessage("Usage: /stopwatch reload");
+		verify(sender).sendMessage(usage);
 		verify(reloadAction, never()).run();
 	}
 
 	@Test
 	void onCommand_unknownSubcommand_sendsUsageWithoutReloading() {
 		// Given
+		Component usage = Component.text("Usage: /stopwatch reload");
 		when(sender.hasPermission("stopwatch.admin")).thenReturn(true);
-		when(localeManager.getString("command.usage")).thenReturn("Usage: /stopwatch reload");
+		when(localeManager.getComponent(sender, "command.usage")).thenReturn(usage);
 
 		// When
 		boolean actual = stopwatchCommand.onCommand(sender, command, "stopwatch", new String[] { "status" });
 
 		// Then
 		assertThat(actual).isTrue();
-		verify(sender).sendMessage("Usage: /stopwatch reload");
+		verify(sender).sendMessage(usage);
 		verify(reloadAction, never()).run();
 	}
 
 	@Test
 	void onCommand_reloadWithAdminPermission_runsReloadAndSendsConfirmation() {
 		// Given
+		Component reloaded = Component.text("Reloaded!");
 		when(sender.hasPermission("stopwatch.admin")).thenReturn(true);
-		when(localeManager.getString("command.reload")).thenReturn("Reloaded!");
+		when(localeManager.getComponent(sender, "command.reload")).thenReturn(reloaded);
 
 		// When
 		boolean actual = stopwatchCommand.onCommand(sender, command, "stopwatch", new String[] { "RELOAD" });
@@ -94,39 +99,31 @@ class StopwatchCommandTest {
 		// Then
 		assertThat(actual).isTrue();
 		verify(reloadAction).run();
-		verify(sender).sendMessage("Reloaded!");
+		verify(sender).sendMessage(reloaded);
 	}
 
 	@Test
 	void onTabComplete_adminWithPartialPrefix_returnsReloadSuggestion() {
-		// Given
 		when(sender.hasPermission("stopwatch.admin")).thenReturn(true);
 
-		// When
 		List<String> actual = stopwatchCommand.onTabComplete(sender, command, "stopwatch", new String[] { "re" });
 
-		// Then
 		assertThat(actual).containsExactly("reload");
 	}
 
 	@Test
 	void onTabComplete_withoutPermission_returnsEmptyList() {
-		// Given
 		when(sender.hasPermission("stopwatch.admin")).thenReturn(false);
 
-		// When
 		List<String> actual = stopwatchCommand.onTabComplete(sender, command, "stopwatch", new String[] { "re" });
 
-		// Then
 		assertThat(actual).isEmpty();
 	}
 
 	@Test
 	void onTabComplete_moreThanOneArgument_returnsEmptyList() {
-		// When
 		List<String> actual = stopwatchCommand.onTabComplete(sender, command, "stopwatch", new String[] { "reload", "" });
 
-		// Then
 		assertThat(actual).isEmpty();
 	}
 }

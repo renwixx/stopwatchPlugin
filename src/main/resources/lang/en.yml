@@ -4,11 +4,10 @@ command:
   usage: "&cUsage: /stopwatch reload"
 lore:
   name: "&bStopwatch"
-  text-1: "&2When underfoot through 1 block:"
-  text-2-1: "&bDiamond Block "
-  text-2-2: "&2&o- Start"
-  text-3-1: "&aEmerald Block "
-  text-3-2: "&2&o- Finish"
+  text-1: "&2When underfoot through %depth% block(s):"
+  text-1-direct: "&2When standing directly on:"
+  text-2: "&b%start_block% &2&o- Start"
+  text-3: "&a%finish_block% &2&o- Finish"
   text-4: "&c&oMust be held in the main hand"
 stopwatch:
   start: "%player_name%&2 started the stopwatch."

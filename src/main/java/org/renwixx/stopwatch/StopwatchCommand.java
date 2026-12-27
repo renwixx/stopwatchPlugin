@@ -26,17 +26,17 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 	@Override
 	public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, String[] args) {
 		if (!sender.hasPermission(ADMIN_PERMISSION)) {
-			sender.sendMessage(localeManager.getString("command.no-permission"));
+			sender.sendMessage(localeManager.getComponent(sender, "command.no-permission"));
 			return true;
 		}
 
 		if (args.length == 0 || !args[0].equalsIgnoreCase("reload")) {
-			sender.sendMessage(localeManager.getString("command.usage"));
+			sender.sendMessage(localeManager.getComponent(sender, "command.usage"));
 			return true;
 		}
 
 		reloadAction.run();
-		sender.sendMessage(localeManager.getString("command.reload"));
+		sender.sendMessage(localeManager.getComponent(sender, "command.reload"));
 
 		return true;
 	}
