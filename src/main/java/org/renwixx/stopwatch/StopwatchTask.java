@@ -3,190 +3,221 @@ package org.renwixx.stopwatch;
 import net.kyori.adventure.platform.bukkit.BukkitAudiences;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.serializer.bungeecord.BungeeComponentSerializer;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.inventory.PlayerInventory;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
-import net.md_5.bungee.api.ChatMessageType;
+public class StopwatchTask implements Runnable {
 
-public class StopwatchTask extends BukkitRunnable {
-    private final HashSet<UUID> activeTimers = new HashSet<>();
-    private final HashMap<UUID, Integer> playerTicks = new HashMap<>();
-    private final BukkitAudiences audiences;
-    private final NamespacedKey stopwatchKey;
-    private final int updateFrequency;
-    private final StopwatchSoundManager soundManager;
-    private final int messageRadius;
-    private final LocaleManager localeManager;
+	private final Set<UUID> activeTimers = new HashSet<>();
+	private final Map<UUID, Integer> playerTicks = new HashMap<>();
+	private final BukkitAudiences audiences;
+	private final StopwatchSoundManager soundManager;
+	private final LocaleManager localeManager;
+	private final StopwatchItem stopwatchItem;
 
-    public StopwatchTask(StopwatchPlugin plugin) {
-        this.audiences = plugin.getAudiences();
-        this.stopwatchKey = plugin.getStopwatchIdKey();
-        this.updateFrequency = plugin.getUpdateFrequency();
-        this.soundManager = plugin.getSoundManager();
-        this.messageRadius = plugin.getMessageRadius();
-        this.localeManager = plugin.getLocaleManager();
-    }
+	private int updateFrequency;
+	private int messageRadius;
 
-    @Override
-    public void run() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            ItemStack mainHandItem = player.getInventory().getItemInMainHand();
-            if (!isStopwatch(mainHandItem)) {
-                if(activeTimers.contains(player.getUniqueId()) && !hasActiveStopwatch(player))
-                    handleExtraFinish(player);
-                continue;
-            }
-            ItemMeta meta = mainHandItem.getItemMeta();
-            if (meta == null)
-                continue;
+	public StopwatchTask(
+		BukkitAudiences audiences,
+		StopwatchSoundManager soundManager,
+		LocaleManager localeManager,
+		StopwatchItem stopwatchItem,
+		int updateFrequency,
+		int messageRadius
+	) {
+		this.audiences = audiences;
+		this.soundManager = soundManager;
+		this.localeManager = localeManager;
+		this.stopwatchItem = stopwatchItem;
+		updateSettings(updateFrequency, messageRadius);
+	}
 
-            Block blockBelow = player.getLocation().subtract(0, 1.5, 0).getBlock();
-            boolean hasActiveTimer = activeTimers.contains(player.getUniqueId());
+	public void updateSettings(int updateFrequency, int messageRadius) {
+		this.updateFrequency = Math.max(1, updateFrequency);
+		this.messageRadius = Math.max(0, messageRadius);
+	}
 
-            if (meta.getCustomModelData() == 1 && !hasActiveTimer) {
-                if (blockBelow.getType() == Material.DIAMOND_BLOCK)
-                    handleStart(player, mainHandItem);
-            } else if (meta.getCustomModelData() == 2 && hasActiveTimer)
-                if (blockBelow.getType() == Material.EMERALD_BLOCK)
-                    handleFinish(player, mainHandItem);
-        }
+	@Override
+	public void run() {
+		for (Player player : Bukkit.getOnlinePlayers()) {
+			UUID playerId = player.getUniqueId();
+			ItemStack mainHand = player.getInventory().getItemInMainHand();
+			boolean hasActiveTimer = activeTimers.contains(playerId);
 
-        for (UUID uuid : new HashSet<>(activeTimers)) {
-            Player player = Bukkit.getPlayer(uuid);
-            if (player == null || !player.isOnline()) {
-                activeTimers.remove(uuid);
-                playerTicks.remove(uuid);
-                continue;
-            }
-            tick(player);
-        }
-    }
+			if (hasActiveTimer) {
+				if (!stopwatchItem.isActive(mainHand)) {
+					handleExtraFinish(player);
+					continue;
+				}
+				Block blockBelow = player.getLocation().subtract(0, 1.5, 0).getBlock();
+				if (blockBelow.getType() == Material.EMERALD_BLOCK)
+					handleFinish(player, mainHand);
+			} else if (stopwatchItem.isStopwatch(mainHand) && !stopwatchItem.isActive(mainHand)) {
+				Block blockBelow = player.getLocation().subtract(0, 1.5, 0).getBlock();
+				if (blockBelow.getType() == Material.DIAMOND_BLOCK)
+					handleStart(player, mainHand);
+			}
+		}
 
-    private void tick(Player player) {
-        int ticks = playerTicks.getOrDefault(player.getUniqueId(), 0) + 1;
-        playerTicks.put(player.getUniqueId(), ticks);
+		if (activeTimers.isEmpty())
+			return;
 
-        if (ticks % this.updateFrequency == 0) {
-            String formattedTime = formatTime(ticks);
-            Component timeComponent = Component.text(formattedTime, NamedTextColor.GREEN);
-            player.spigot().sendMessage(ChatMessageType.ACTION_BAR, BungeeComponentSerializer.get().serialize(timeComponent));
-        }
-    }
+		Iterator<UUID> iterator = activeTimers.iterator();
+		while (iterator.hasNext()) {
+			UUID uuid = iterator.next();
+			Player player = Bukkit.getPlayer(uuid);
+			if (player == null || !player.isOnline()) {
+				iterator.remove();
+				playerTicks.remove(uuid);
+				continue;
+			}
+			tick(player);
+		}
+	}
 
-    private void broadcastMessage(Player centerPlayer, Component message) {
-        this.audiences.player(centerPlayer).sendMessage(message);
+	public void breakStopwatch(Player player) {
+		playBreakEffects(player);
 
-        Collection<Entity> nearbyEntities = centerPlayer.getNearbyEntities(this.messageRadius, this.messageRadius, this.messageRadius);
-        for (Entity entity : nearbyEntities)
-            if (entity instanceof Player && !entity.equals(centerPlayer))
-                this.audiences.player((Player) entity).sendMessage(message);
-    }
+		if (activeTimers.remove(player.getUniqueId())) {
+			playerTicks.remove(player.getUniqueId());
+			soundManager.stopTicking(player);
 
-    private void handleStart(Player player, ItemStack item) {
-        activeTimers.add(player.getUniqueId());
-        playerTicks.put(player.getUniqueId(), 0);
-        soundManager.startTicking(player);
+			Component breakMessage = localeManager.getComponent(
+				"stopwatch.broke",
+				"%player_name%", player.getDisplayName()
+			);
+			broadcastMessage(player, breakMessage);
+		}
+	}
 
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.setCustomModelData(2);
-            item.setItemMeta(meta);
-        }
+	public void resetPlayer(Player player) {
+		activeTimers.remove(player.getUniqueId());
+		playerTicks.remove(player.getUniqueId());
+		soundManager.stopTicking(player);
 
-        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, SoundCategory.MASTER, 1f, 2f);
+		PlayerInventory inventory = player.getInventory();
+		ItemStack[] contents = inventory.getContents();
+		for (int i = 0; i < contents.length; i++) {
+			if (stopwatchItem.isActive(contents[i]))
+				stopwatchItem.setActive(contents[i], false);
+		}
 
-        Component startMessage = LegacyComponentSerializer.legacySection().deserialize(
-                localeManager.getString("stopwatch.start",
-                        "%player_name%", player.getDisplayName()
-                )
-        );
-        broadcastMessage(player, startMessage);
-    }
+		ItemStack offHand = inventory.getItemInOffHand();
+		if (stopwatchItem.isActive(offHand))
+			stopwatchItem.setActive(offHand, false);
+	}
 
-    private void handleFinish(Player player, ItemStack item) {
-        int finalTicks = playerTicks.getOrDefault(player.getUniqueId(), 0);
-        activeTimers.remove(player.getUniqueId());
-        playerTicks.remove(player.getUniqueId());
-        soundManager.stopTicking(player);
+	public void stopAll() {
+		for (UUID uuid : new ArrayList<>(activeTimers)) {
+			Player player = Bukkit.getPlayer(uuid);
+			if (player != null)
+				resetPlayer(player);
+		}
 
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.setCustomModelData(1);
-            item.setItemMeta(meta);
-        }
+		activeTimers.clear();
+		playerTicks.clear();
+		soundManager.stopAll();
+	}
 
-        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, SoundCategory.MASTER, 1f, 2f);
-        Component finishMessage = LegacyComponentSerializer.legacySection().deserialize(
-                localeManager.getString("stopwatch.stop",
-                        "%player_name%", player.getDisplayName(),
-                        "%time%", formatTime(finalTicks),
-                        "%ticks%", Integer.toString(finalTicks)
-                )
-        );
+	static String formatTime(int ticks) {
+		long totalMillis = (long) ticks * 50;
+		long hours = totalMillis / 3_600_000;
+		long minutes = (totalMillis % 3_600_000) / 60_000;
+		long seconds = (totalMillis % 60_000) / 1_000;
+		long millis = totalMillis % 1_000;
 
-        broadcastMessage(player, finishMessage);
-    }
+		return String.format("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis);
+	}
 
-    private void handleExtraFinish(Player player) {
-        activeTimers.remove(player.getUniqueId());
-        playerTicks.remove(player.getUniqueId());
-        soundManager.stopTicking(player);
+	private void tick(Player player) {
+		int ticks = playerTicks.getOrDefault(player.getUniqueId(), 0) + 1;
+		playerTicks.put(player.getUniqueId(), ticks);
 
-        for (ItemStack item : player.getInventory().getContents())
-            if (isStopwatch(item) && Objects.requireNonNull(item.getItemMeta()).getCustomModelData() == 2) {
-                player.getInventory().remove(item);
-                player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, SoundCategory.PLAYERS, 1f, 1f);
-                player.getWorld().spawnParticle(Particle.CRIT, player.getLocation().add(0, 1, 0), 30, 0.3, 0.3, 0.3, 0.05);
-                break;
-            }
-        Component breakMessage = LegacyComponentSerializer.legacySection().deserialize(
-                localeManager.getString("stopwatch.broke",
-                        "%player_name%", player.getDisplayName()
-                )
-        );
-        broadcastMessage(player, breakMessage);
-    }
+		if (ticks % updateFrequency == 0) {
+			Component timeComponent = Component.text(formatTime(ticks), NamedTextColor.GREEN);
+			audiences.player(player).sendActionBar(timeComponent);
+		}
+	}
 
-    private boolean hasActiveStopwatch(Player player) {
-        for (ItemStack item : player.getInventory().getContents())
-            if (isStopwatch(item)) {
-                ItemMeta meta = item.getItemMeta();
-                if (meta != null && meta.hasCustomModelData() && meta.getCustomModelData() == 2)
-                    return true;
-            }
-        return false;
-    }
+	private void broadcastMessage(Player centerPlayer, Component message) {
+		audiences.player(centerPlayer).sendMessage(message);
+		if (messageRadius <= 0)
+			return;
 
-    private boolean isStopwatch(ItemStack item) {
-        if (item == null || item.getType() != Material.CLOCK || !item.hasItemMeta())
-            return false;
-        ItemMeta meta = item.getItemMeta();
-        assert meta != null;
-        return meta.getPersistentDataContainer().has(stopwatchKey, PersistentDataType.BYTE);
-    }
+		double radiusSquared = (double) messageRadius * messageRadius;
+		Location center = centerPlayer.getLocation();
+		for (Player other : centerPlayer.getWorld().getPlayers()) {
+			if (!other.equals(centerPlayer) && other.getLocation().distanceSquared(center) <= radiusSquared)
+				audiences.player(other).sendMessage(message);
+		}
+	}
 
-    private String formatTime(int ticks) {
-        long totalMillis = (long) ticks * 50;
-        long hours = totalMillis / 3600000;
-        long minutes = (totalMillis % 3600000) / 60000;
-        long seconds = (totalMillis % 60000) / 1000;
-        long millis = totalMillis % 1000;
+	private void handleStart(Player player, ItemStack item) {
+		activeTimers.add(player.getUniqueId());
+		playerTicks.put(player.getUniqueId(), 0);
+		soundManager.startTicking(player);
+		stopwatchItem.setActive(item, true);
 
-        return String.format("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis);
-    }
+		player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, SoundCategory.MASTER, 1f, 2f);
+
+		Component startMessage = localeManager.getComponent(
+			"stopwatch.start",
+			"%player_name%", player.getDisplayName()
+		);
+		broadcastMessage(player, startMessage);
+	}
+
+	private void handleFinish(Player player, ItemStack item) {
+		int finalTicks = playerTicks.getOrDefault(player.getUniqueId(), 0);
+		activeTimers.remove(player.getUniqueId());
+		playerTicks.remove(player.getUniqueId());
+		soundManager.stopTicking(player);
+		stopwatchItem.setActive(item, false);
+
+		player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, SoundCategory.MASTER, 1f, 2f);
+
+		Component finishMessage = localeManager.getComponent(
+			"stopwatch.stop",
+			"%player_name%", player.getDisplayName(),
+			"%time%", formatTime(finalTicks),
+			"%ticks%", Integer.toString(finalTicks)
+		);
+		broadcastMessage(player, finishMessage);
+	}
+
+	private void handleExtraFinish(Player player) {
+		PlayerInventory inventory = player.getInventory();
+		ItemStack[] contents = inventory.getContents();
+		for (int i = 0; i < contents.length; i++) {
+			if (stopwatchItem.isActive(contents[i]))
+				inventory.setItem(i, null);
+		}
+
+		if (stopwatchItem.isActive(inventory.getItemInOffHand()))
+			inventory.setItemInOffHand(null);
+
+		breakStopwatch(player);
+	}
+
+	private void playBreakEffects(Player player) {
+		player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, SoundCategory.PLAYERS, 1f, 1f);
+		player.getWorld().spawnParticle(Particle.CRIT, player.getLocation().add(0, 1, 0), 30, 0.3, 0.3, 0.3, 0.05);
+	}
 }

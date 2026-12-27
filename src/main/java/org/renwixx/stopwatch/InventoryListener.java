@@ -1,77 +1,105 @@
 package org.renwixx.stopwatch;
 
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Particle;
-import org.bukkit.Sound;
-import org.bukkit.SoundCategory;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.PlayerInventory;
 
 public class InventoryListener implements Listener {
-    private final NamespacedKey stopwatchKey;
 
-    public InventoryListener(StopwatchPlugin plugin) {
-        this.stopwatchKey = plugin.getStopwatchIdKey();
-    }
+	private final StopwatchItem stopwatchItem;
+	private final StopwatchTask stopwatchTask;
 
-    private boolean isActiveStopwatch(ItemStack item) {
-        if (item == null || item.getType() != Material.CLOCK || !item.hasItemMeta())
-            return false;
-        ItemMeta meta = item.getItemMeta();
-        assert meta != null;
-        if (!meta.getPersistentDataContainer().has(stopwatchKey, PersistentDataType.BYTE))
-            return false;
-        return meta.hasCustomModelData() && meta.getCustomModelData() == 2;
-    }
+	public InventoryListener(StopwatchItem stopwatchItem, StopwatchTask stopwatchTask) {
+		this.stopwatchItem = stopwatchItem;
+		this.stopwatchTask = stopwatchTask;
+	}
 
-    private void breakStopwatch(Player player) {
-        player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, SoundCategory.PLAYERS, 1f, 1f);
-        player.getWorld().spawnParticle(Particle.CRIT, player.getLocation().add(0, 1, 0), 30, 0.3, 0.3, 0.3, 0.05);
-    }
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	public void onInventoryClick(InventoryClickEvent event) {
+		if (event.getClickedInventory() == null)
+			return;
+		if (!(event.getWhoClicked() instanceof Player player))
+			return;
 
-    @EventHandler(priority = EventPriority.HIGH)
-    public void onInventoryClick(InventoryClickEvent event) {
-        if (event.isCancelled() || event.getClickedInventory() == null)
-            return;
+		PlayerInventory inventory = player.getInventory();
+		boolean clickedIsActive = stopwatchItem.isActive(event.getCurrentItem());
+		boolean cursorIsActive = stopwatchItem.isActive(event.getCursor());
+		int hotbarSlot = event.getClick() == ClickType.NUMBER_KEY ? event.getHotbarButton() : -1;
+		boolean hotbarIsActive = hotbarSlot >= 0 && stopwatchItem.isActive(inventory.getItem(hotbarSlot));
+		boolean offhandIsActive = event.getClick() == ClickType.SWAP_OFFHAND
+			&& stopwatchItem.isActive(inventory.getItemInOffHand());
 
-        Player player = (Player) event.getWhoClicked();
-        ItemStack clickedItem = event.getCurrentItem();
-        ItemStack cursorItem = event.getCursor();
+		if (!clickedIsActive && !cursorIsActive && !hotbarIsActive && !offhandIsActive)
+			return;
 
-        boolean clickedIsActive = isActiveStopwatch(clickedItem);
-        boolean cursorIsActive = isActiveStopwatch(cursorItem);
+		event.setCancelled(true);
+		if (clickedIsActive)
+			event.setCurrentItem(null);
+		if (cursorIsActive)
+			event.getView().setCursor(null);
+		if (hotbarIsActive)
+			inventory.setItem(hotbarSlot, null);
+		if (offhandIsActive)
+			inventory.setItemInOffHand(null);
 
-        if (clickedIsActive || cursorIsActive) {
-            event.setCancelled(true);
-            if (clickedIsActive) {
-                breakStopwatch(player);
-                event.setCurrentItem(null);
-            }
-            if (cursorIsActive) {
-                breakStopwatch(player);
-                event.getView().setCursor(null);
-            }
-        }
-    }
+		stopwatchTask.breakStopwatch(player);
+	}
 
-    @EventHandler(priority = EventPriority.HIGH)
-    public void onPlayerDrop(PlayerDropItemEvent event) {
-        if (event.isCancelled())
-            return;
-        ItemStack droppedItem = event.getItemDrop().getItemStack();
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	public void onInventoryDrag(InventoryDragEvent event) {
+		if (!(event.getWhoClicked() instanceof Player player))
+			return;
+		if (!stopwatchItem.isActive(event.getOldCursor()))
+			return;
 
-        if (isActiveStopwatch(droppedItem)) {
-            Player player = event.getPlayer();
-            breakStopwatch(player);
-            event.getItemDrop().remove();
-        }
-    }
+		event.setCancelled(true);
+		event.setCursor(null);
+		event.getView().setCursor(null);
+		stopwatchTask.breakStopwatch(player);
+	}
+
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	public void onPlayerDrop(PlayerDropItemEvent event) {
+		if (!stopwatchItem.isActive(event.getItemDrop().getItemStack()))
+			return;
+
+		event.getItemDrop().remove();
+		stopwatchTask.breakStopwatch(event.getPlayer());
+	}
+
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+	public void onPlayerSwapHandItems(PlayerSwapHandItemsEvent event) {
+		if (!stopwatchItem.isActive(event.getMainHandItem()) && !stopwatchItem.isActive(event.getOffHandItem()))
+			return;
+
+		event.setCancelled(true);
+		Player player = event.getPlayer();
+		PlayerInventory inventory = player.getInventory();
+		if (stopwatchItem.isActive(inventory.getItemInMainHand()))
+			inventory.setItemInMainHand(null);
+		if (stopwatchItem.isActive(inventory.getItemInOffHand()))
+			inventory.setItemInOffHand(null);
+
+		stopwatchTask.breakStopwatch(player);
+	}
+
+	@EventHandler(priority = EventPriority.HIGH)
+	public void onPlayerDeath(PlayerDeathEvent event) {
+		if (event.getDrops().removeIf(stopwatchItem::isActive))
+			stopwatchTask.breakStopwatch(event.getEntity());
+	}
+
+	@EventHandler
+	public void onPlayerQuit(PlayerQuitEvent event) {
+		stopwatchTask.resetPlayer(event.getPlayer());
+	}
 }
