@@ -16,6 +16,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemFactory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -159,22 +160,32 @@ class StopwatchPluginTest {
 	}
 
 	@Test
-	void onDisable_afterOnEnable_cancelsTaskAndRemovesRecipe() {
+	void onDisable_afterOnEnable_closesMenusCancelsTaskAndRemovesRecipe() {
 		// Given
 		YamlConfiguration yaml = new YamlConfiguration();
 		StopwatchPlugin plugin = createPluginSpy(yaml, pluginCommand);
 		ItemFactory itemFactory = mockItemFactory();
 		when(scheduledTask.isCancelled()).thenReturn(false);
 
+		Player menuViewer = mock(Player.class);
+		InventoryView view = mock(InventoryView.class);
+		Inventory top = mock(Inventory.class);
+		when(menuViewer.getOpenInventory()).thenReturn(view);
+		when(view.getTopInventory()).thenReturn(top);
+		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		Collection<? extends Player> online = List.of(menuViewer);
+
 		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
 			bukkit.when(Bukkit::getItemFactory).thenReturn(itemFactory);
 			bukkit.when(() -> Bukkit.getRecipe(any(NamespacedKey.class))).thenReturn(null);
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> online);
 			plugin.onEnable();
 
 			// When
 			plugin.onDisable();
 
 			// Then
+			verify(menuViewer).closeInventory();
 			verify(scheduledTask).cancel();
 			bukkit.verify(() -> Bukkit.removeRecipe(NamespacedKey.fromString("stopwatch:stopwatch_recipe")));
 		}

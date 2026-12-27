@@ -78,6 +78,8 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 	@Override
 	public void onDisable() {
+		if (stopwatchMenu != null)
+			stopwatchMenu.closeAll();
 		if (stopwatchTask != null)
 			stopwatchTask.stopAll();
 		if (scheduledTask != null && !scheduledTask.isCancelled())
@@ -88,6 +90,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 	}
 
 	private void reloadPlugin() {
+		stopwatchMenu.closeAll();
 		stopwatchTask.stopAll();
 		Bukkit.removeRecipe(stopwatchRecipeKey);
 

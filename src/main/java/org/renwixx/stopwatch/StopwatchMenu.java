@@ -13,6 +13,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
@@ -80,6 +81,14 @@ public class StopwatchMenu implements Listener {
 		holder.setInventory(inventory);
 		populate(inventory, player);
 		player.openInventory(inventory);
+	}
+
+	public void closeAll() {
+		for (Player player : Bukkit.getOnlinePlayers()) {
+			InventoryView view = player.getOpenInventory();
+			if (view != null && view.getTopInventory().getHolder() instanceof MenuHolder)
+				player.closeInventory();
+		}
 	}
 
 	@EventHandler

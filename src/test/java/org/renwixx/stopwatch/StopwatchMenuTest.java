@@ -27,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,40 @@ class StopwatchMenuTest {
 	void setUp() {
 		config = PluginConfig.defaults();
 		menu = new StopwatchMenu(localeManager, preferences, config, onSoundChanged);
+	}
+
+	@Test
+	void closeAll_closesOnlyPlayersViewingStopwatchMenu() {
+		// Given
+		Player viewer = mock(Player.class);
+		InventoryView menuView = mock(InventoryView.class);
+		Inventory menuTop = mock(Inventory.class);
+		when(viewer.getOpenInventory()).thenReturn(menuView);
+		when(menuView.getTopInventory()).thenReturn(menuTop);
+		when(menuTop.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+
+		Player chestViewer = mock(Player.class);
+		InventoryView chestView = mock(InventoryView.class);
+		Inventory chestTop = mock(Inventory.class);
+		when(chestViewer.getOpenInventory()).thenReturn(chestView);
+		when(chestView.getTopInventory()).thenReturn(chestTop);
+		when(chestTop.getHolder()).thenReturn(null);
+
+		Player nullViewPlayer = mock(Player.class);
+		when(nullViewPlayer.getOpenInventory()).thenReturn(null);
+
+		Collection<? extends Player> online = List.of(viewer, chestViewer, nullViewPlayer);
+
+		// When
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> online);
+			menu.closeAll();
+		}
+
+		// Then
+		verify(viewer).closeInventory();
+		verify(chestViewer, never()).closeInventory();
+		verify(nullViewPlayer, never()).closeInventory();
 	}
 
 	@Test
