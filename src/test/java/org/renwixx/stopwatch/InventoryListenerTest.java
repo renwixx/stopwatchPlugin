@@ -3,8 +3,14 @@ package org.renwixx.stopwatch;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Boat;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.ItemFrame;
+import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -937,10 +943,12 @@ class InventoryListenerTest {
 	}
 
 	@Test
-	void onPlayerInteractEntity_activeStopwatchInMainHand_cancelsInteraction() {
+	void onPlayerInteractEntity_itemFrameWithActiveStopwatchInMainHand_cancelsInteraction() {
 		// Given
 		ItemStack activeMain = mock(ItemStack.class);
+		ItemFrame frame = mock(ItemFrame.class);
 		PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+		when(event.getRightClicked()).thenReturn(frame);
 		when(event.getPlayer()).thenReturn(player);
 		when(event.getHand()).thenReturn(EquipmentSlot.HAND);
 		when(player.getInventory()).thenReturn(playerInventory);
@@ -955,10 +963,12 @@ class InventoryListenerTest {
 	}
 
 	@Test
-	void onPlayerInteractEntity_activeStopwatchInOffHand_cancelsInteraction() {
+	void onPlayerInteractEntity_armorStandWithActiveStopwatchInOffHand_cancelsInteraction() {
 		// Given
 		ItemStack activeOff = mock(ItemStack.class);
+		ArmorStand armorStand = mock(ArmorStand.class);
 		PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+		when(event.getRightClicked()).thenReturn(armorStand);
 		when(event.getPlayer()).thenReturn(player);
 		when(event.getHand()).thenReturn(EquipmentSlot.OFF_HAND);
 		when(player.getInventory()).thenReturn(playerInventory);
@@ -973,10 +983,58 @@ class InventoryListenerTest {
 	}
 
 	@Test
-	void onPlayerInteractEntity_inactiveItem_doesNotCancel() {
+	void onPlayerInteractEntity_allayWithActiveStopwatch_cancelsInteraction() {
+		// Given
+		ItemStack activeMain = mock(ItemStack.class);
+		Entity allay = mock(Entity.class);
+		EntityType allayType = mock(EntityType.class);
+		when(allayType.name()).thenReturn("ALLAY");
+		when(allay.getType()).thenReturn(allayType);
+
+		PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+		when(event.getRightClicked()).thenReturn(allay);
+		when(event.getPlayer()).thenReturn(player);
+		when(event.getHand()).thenReturn(EquipmentSlot.HAND);
+		when(player.getInventory()).thenReturn(playerInventory);
+		when(playerInventory.getItemInMainHand()).thenReturn(activeMain);
+		when(stopwatchItem.isActive(activeMain)).thenReturn(true);
+
+		// When
+		listener.onPlayerInteractEntity(event);
+
+		// Then
+		verify(event).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerInteractEntity_boatOrMinecartWithActiveStopwatch_allowsMounting() {
+		// Given
+		Boat boat = mock(Boat.class);
+		when(boat.getType()).thenReturn(EntityType.BOAT);
+		PlayerInteractEntityEvent boatEvent = mock(PlayerInteractEntityEvent.class);
+		when(boatEvent.getRightClicked()).thenReturn(boat);
+
+		Minecart minecart = mock(Minecart.class);
+		when(minecart.getType()).thenReturn(EntityType.MINECART);
+		PlayerInteractEntityEvent minecartEvent = mock(PlayerInteractEntityEvent.class);
+		when(minecartEvent.getRightClicked()).thenReturn(minecart);
+
+		// When
+		listener.onPlayerInteractEntity(boatEvent);
+		listener.onPlayerInteractEntity(minecartEvent);
+
+		// Then
+		verify(boatEvent, never()).setCancelled(true);
+		verify(minecartEvent, never()).setCancelled(true);
+	}
+
+	@Test
+	void onPlayerInteractEntity_itemFrameWithInactiveItem_doesNotCancel() {
 		// Given
 		ItemStack inactiveItem = mock(ItemStack.class);
+		ItemFrame frame = mock(ItemFrame.class);
 		PlayerInteractEntityEvent event = mock(PlayerInteractEntityEvent.class);
+		when(event.getRightClicked()).thenReturn(frame);
 		when(event.getPlayer()).thenReturn(player);
 		when(event.getHand()).thenReturn(EquipmentSlot.HAND);
 		when(player.getInventory()).thenReturn(playerInventory);
@@ -1018,7 +1076,7 @@ class InventoryListenerTest {
 	}
 
 	@Test
-	void onPlayerInteract_rightClickDecoratedPotWithActiveStopwatch_cancelsInteraction() {
+	void onPlayerInteract_rightClickDecoratedPotOrShelfWithActiveStopwatch_cancelsInteraction() {
 		// Given
 		Material decoratedPot = mock(Material.class);
 		when(decoratedPot.name()).thenReturn("DECORATED_POT");
@@ -1027,16 +1085,28 @@ class InventoryListenerTest {
 		ItemStack activeItem = mock(ItemStack.class);
 		when(stopwatchItem.isActive(activeItem)).thenReturn(true);
 
-		PlayerInteractEvent event = mock(PlayerInteractEvent.class);
-		when(event.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
-		when(event.getClickedBlock()).thenReturn(potBlock);
-		when(event.getItem()).thenReturn(activeItem);
+		PlayerInteractEvent potEvent = mock(PlayerInteractEvent.class);
+		when(potEvent.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+		when(potEvent.getClickedBlock()).thenReturn(potBlock);
+		when(potEvent.getItem()).thenReturn(activeItem);
+
+		Material oakShelf = mock(Material.class);
+		when(oakShelf.name()).thenReturn("OAK_SHELF");
+		Block shelfBlock = mock(Block.class);
+		when(shelfBlock.getType()).thenReturn(oakShelf);
+
+		PlayerInteractEvent shelfEvent = mock(PlayerInteractEvent.class);
+		when(shelfEvent.getAction()).thenReturn(Action.RIGHT_CLICK_BLOCK);
+		when(shelfEvent.getClickedBlock()).thenReturn(shelfBlock);
+		when(shelfEvent.getItem()).thenReturn(activeItem);
 
 		// When
-		listener.onPlayerInteract(event);
+		listener.onPlayerInteract(potEvent);
+		listener.onPlayerInteract(shelfEvent);
 
 		// Then
-		verify(event).setCancelled(true);
+		verify(potEvent).setCancelled(true);
+		verify(shelfEvent).setCancelled(true);
 	}
 
 	@Test

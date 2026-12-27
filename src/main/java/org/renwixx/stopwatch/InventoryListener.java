@@ -1,6 +1,9 @@
 package org.renwixx.stopwatch;
 
 import org.bukkit.block.Block;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -168,6 +171,9 @@ public class InventoryListener implements Listener {
 
 	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onPlayerInteractEntity(PlayerInteractEntityEvent event) {
+		if (!canTakeItemOnInteract(event.getRightClicked()))
+			return;
+
 		PlayerInventory inventory = event.getPlayer().getInventory();
 		ItemStack used = event.getHand() == EquipmentSlot.OFF_HAND
 			? inventory.getItemInOffHand()
@@ -181,12 +187,24 @@ public class InventoryListener implements Listener {
 		if (event.getAction() != Action.RIGHT_CLICK_BLOCK)
 			return;
 		Block clickedBlock = event.getClickedBlock();
-		// DECORATED_POT (MC 1.20.3+) stores any right-clicked item directly without opening an inventory.
-		if (clickedBlock == null || !"DECORATED_POT".equals(clickedBlock.getType().name()))
+		if (clickedBlock == null || !canTakeItemOnBlockInteract(clickedBlock.getType().name()))
 			return;
 
 		if (stopwatchItem.isActive(event.getItem()))
 			event.setCancelled(true);
+	}
+
+	private static boolean canTakeItemOnInteract(Entity entity) {
+		if (entity instanceof ItemFrame || entity instanceof ArmorStand)
+			return true;
+
+		// Allay (MC 1.19+) accepts any right-clicked item; matched by name for Paper 1.17.1 compatibility.
+		return entity != null && "ALLAY".equals(entity.getType().name());
+	}
+
+	private static boolean canTakeItemOnBlockInteract(String materialName) {
+		// DECORATED_POT (1.20.3+) and *_SHELF (1.21.9+) store right-clicked items without opening an inventory.
+		return "DECORATED_POT".equals(materialName) || materialName.endsWith("_SHELF");
 	}
 
 	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
