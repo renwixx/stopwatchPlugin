@@ -1,5 +1,6 @@
 package org.renwixx.stopwatch;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -351,7 +352,7 @@ class InventoryListenerTest {
 	@Test
 	void onPlayerQuit_playerLeaves_resetsPlayerTimerAndStopwatchState() {
 		// Given
-		PlayerQuitEvent event = new PlayerQuitEvent(player, "");
+		PlayerQuitEvent event = new PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED);
 
 		// When
 		listener.onPlayerQuit(event);

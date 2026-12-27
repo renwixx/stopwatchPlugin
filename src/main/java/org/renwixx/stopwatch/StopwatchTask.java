@@ -1,13 +1,11 @@
 package org.renwixx.stopwatch;
 
-import net.kyori.adventure.platform.bukkit.BukkitAudiences;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
-import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
@@ -24,9 +22,12 @@ import java.util.UUID;
 
 public class StopwatchTask implements Runnable {
 
+	// String keys stay compatible across 1.17.1-1.21.4+ (Sound changed from enum to interface in 1.21.3).
+	static final String START_STOP_SOUND = "minecraft:block.note_block.hat";
+	static final String BREAK_SOUND = "minecraft:entity.item.break";
+
 	private final Set<UUID> activeTimers = new HashSet<>();
 	private final Map<UUID, Integer> playerTicks = new HashMap<>();
-	private final BukkitAudiences audiences;
 	private final StopwatchSoundManager soundManager;
 	private final LocaleManager localeManager;
 	private final StopwatchItem stopwatchItem;
@@ -35,14 +36,12 @@ public class StopwatchTask implements Runnable {
 	private int messageRadius;
 
 	public StopwatchTask(
-		BukkitAudiences audiences,
 		StopwatchSoundManager soundManager,
 		LocaleManager localeManager,
 		StopwatchItem stopwatchItem,
 		int updateFrequency,
 		int messageRadius
 	) {
-		this.audiences = audiences;
 		this.soundManager = soundManager;
 		this.localeManager = localeManager;
 		this.stopwatchItem = stopwatchItem;
@@ -152,12 +151,12 @@ public class StopwatchTask implements Runnable {
 
 		if (ticks % updateFrequency == 0) {
 			Component timeComponent = Component.text(formatTime(ticks), NamedTextColor.GREEN);
-			audiences.player(player).sendActionBar(timeComponent);
+			player.sendActionBar(timeComponent);
 		}
 	}
 
 	private void broadcastMessage(Player centerPlayer, Component message) {
-		audiences.player(centerPlayer).sendMessage(message);
+		centerPlayer.sendMessage(message);
 		if (messageRadius <= 0)
 			return;
 
@@ -165,7 +164,7 @@ public class StopwatchTask implements Runnable {
 		Location center = centerPlayer.getLocation();
 		for (Player other : centerPlayer.getWorld().getPlayers()) {
 			if (!other.equals(centerPlayer) && other.getLocation().distanceSquared(center) <= radiusSquared)
-				audiences.player(other).sendMessage(message);
+				other.sendMessage(message);
 		}
 	}
 
@@ -175,7 +174,7 @@ public class StopwatchTask implements Runnable {
 		soundManager.startTicking(player);
 		stopwatchItem.setActive(item, true);
 
-		player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, SoundCategory.MASTER, 1f, 2f);
+		player.playSound(player.getLocation(), START_STOP_SOUND, SoundCategory.MASTER, 1f, 2f);
 
 		Component startMessage = localeManager.getComponent(
 			"stopwatch.start",
@@ -191,7 +190,7 @@ public class StopwatchTask implements Runnable {
 		soundManager.stopTicking(player);
 		stopwatchItem.setActive(item, false);
 
-		player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, SoundCategory.MASTER, 1f, 2f);
+		player.playSound(player.getLocation(), START_STOP_SOUND, SoundCategory.MASTER, 1f, 2f);
 
 		Component finishMessage = localeManager.getComponent(
 			"stopwatch.stop",
@@ -217,7 +216,7 @@ public class StopwatchTask implements Runnable {
 	}
 
 	private void playBreakEffects(Player player) {
-		player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, SoundCategory.PLAYERS, 1f, 1f);
+		player.getWorld().playSound(player.getLocation(), BREAK_SOUND, SoundCategory.PLAYERS, 1f, 1f);
 		player.getWorld().spawnParticle(Particle.CRIT, player.getLocation().add(0, 1, 0), 30, 0.3, 0.3, 0.3, 0.05);
 	}
 }

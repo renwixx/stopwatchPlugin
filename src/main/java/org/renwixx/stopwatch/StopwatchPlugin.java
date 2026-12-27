@@ -1,6 +1,5 @@
 package org.renwixx.stopwatch;
 
-import net.kyori.adventure.platform.bukkit.BukkitAudiences;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -18,7 +17,6 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 	private static final List<String> BUILT_IN_LOCALES = Arrays.asList("en", "uk", "ru");
 
-	private BukkitAudiences audiences;
 	private StopwatchSoundManager soundManager;
 	private LocaleManager localeManager;
 	private StopwatchItem stopwatchItem;
@@ -38,7 +36,6 @@ public final class StopwatchPlugin extends JavaPlugin {
 			new NamespacedKey(this, "stopwatch_unique_id")
 		);
 
-		this.audiences = BukkitAudiences.create(this);
 		this.localeManager = new LocaleManager(this);
 
 		int updateFrequency = Math.max(1, getConfig().getInt("update-frequency-ticks", 2));
@@ -47,7 +44,6 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 		this.soundManager = new StopwatchSoundManager(this, rpManager);
 		this.stopwatchTask = new StopwatchTask(
-			audiences,
 			soundManager,
 			localeManager,
 			stopwatchItem,
@@ -79,10 +75,6 @@ public final class StopwatchPlugin extends JavaPlugin {
 			scheduledTask.cancel();
 		if (stopwatchRecipeKey != null)
 			Bukkit.removeRecipe(stopwatchRecipeKey);
-		if (audiences != null) {
-			audiences.close();
-			audiences = null;
-		}
 		getLogger().info("Stopwatch plugin has been disabled.");
 	}
 

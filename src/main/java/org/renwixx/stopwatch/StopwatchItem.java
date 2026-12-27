@@ -7,6 +7,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +18,9 @@ public class StopwatchItem {
 
 	static final int IDLE_MODEL_DATA = 1;
 	static final int ACTIVE_MODEL_DATA = 2;
+
+	// ItemMeta#setItemModel(NamespacedKey) was introduced in Minecraft 1.21.2+.
+	private static final Method SET_ITEM_MODEL = findSetItemModelMethod();
 
 	private final NamespacedKey idKey;
 	private final NamespacedKey activeKey;
@@ -44,7 +48,7 @@ public class StopwatchItem {
 		);
 		meta.setLore(lore);
 		meta.setCustomModelData(IDLE_MODEL_DATA);
-		meta.setItemModel(modelKey);
+		applyItemModel(meta, modelKey);
 
 		PersistentDataContainer pdc = meta.getPersistentDataContainer();
 		pdc.set(idKey, PersistentDataType.BYTE, (byte) 1);
@@ -124,5 +128,23 @@ public class StopwatchItem {
 		}
 
 		return resolved;
+	}
+
+	static void applyItemModel(ItemMeta meta, NamespacedKey modelKey) {
+		if (SET_ITEM_MODEL == null || modelKey == null)
+			return;
+
+		try {
+			SET_ITEM_MODEL.invoke(meta, modelKey);
+		} catch (ReflectiveOperationException ignored) {
+		}
+	}
+
+	private static Method findSetItemModelMethod() {
+		try {
+			return ItemMeta.class.getMethod("setItemModel", NamespacedKey.class);
+		} catch (NoSuchMethodException ignored) {
+			return null;
+		}
 	}
 }

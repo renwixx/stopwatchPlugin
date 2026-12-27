@@ -1,5 +1,6 @@
 package org.renwixx.stopwatch;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
@@ -41,7 +42,7 @@ class StopwatchCraftListenerTest {
 	void onPlayerJoin_recipeNotDiscovered_discoversStopwatchRecipe() {
 		// Given
 		when(player.hasDiscoveredRecipe(RECIPE_KEY)).thenReturn(false);
-		PlayerJoinEvent event = new PlayerJoinEvent(player, "");
+		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
 
 		// When
 		listener.onPlayerJoin(event);
@@ -54,7 +55,7 @@ class StopwatchCraftListenerTest {
 	void onPlayerJoin_recipeAlreadyDiscovered_doesNotDiscoverAgain() {
 		// Given
 		when(player.hasDiscoveredRecipe(RECIPE_KEY)).thenReturn(true);
-		PlayerJoinEvent event = new PlayerJoinEvent(player, "");
+		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
 
 		// When
 		listener.onPlayerJoin(event);
