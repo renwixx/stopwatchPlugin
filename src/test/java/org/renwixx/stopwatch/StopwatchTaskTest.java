@@ -429,7 +429,18 @@ class StopwatchTaskTest {
 	}
 
 	private StopwatchTask createTask(int updateFrequency, int messageRadius) {
-		return new StopwatchTask(soundManager, localeManager, stopwatchItem, updateFrequency, messageRadius);
+		PluginConfig config = new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"en",
+			Material.DIAMOND_BLOCK,
+			Material.EMERALD_BLOCK,
+			1,
+			updateFrequency,
+			messageRadius,
+			"minecraft"
+		);
+
+		return new StopwatchTask(soundManager, localeManager, stopwatchItem, config);
 	}
 
 	private void stubOnlinePlayerBase(ItemStack mainHand) {

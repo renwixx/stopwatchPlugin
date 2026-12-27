@@ -1,5 +1,20 @@
-# The language file to use from the 'lang' folder.
-locale: en
+# Language settings:
+# mode:
+#   auto  = automatically uses each player's Minecraft client language (falls back to 'default')
+#   fixed = uses the 'default' language for all players
+locale:
+  mode: auto
+  default: en
+
+# Blocks that start and stop the stopwatch.
+# Use standard Bukkit Material names (e.g. DIAMOND_BLOCK, GOLD_BLOCK, EMERALD_BLOCK).
+blocks:
+  start: DIAMOND_BLOCK
+  finish: EMERALD_BLOCK
+  # How many blocks below the player's feet to check:
+  # 0 = the block the player is standing directly on
+  # 1 = 1 block beneath the floor (default)
+  depth: 1
 
 # How often (in ticks) to update the time on the action bar.
 # 1 = every tick (maximum smoothness, slightly more load)

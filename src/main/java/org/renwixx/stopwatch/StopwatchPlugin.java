@@ -36,19 +36,15 @@ public final class StopwatchPlugin extends JavaPlugin {
 			new NamespacedKey(this, "stopwatch_unique_id")
 		);
 
+		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
 		this.localeManager = new LocaleManager(this);
 
-		int updateFrequency = Math.max(1, getConfig().getInt("update-frequency-ticks", 2));
-		int messageRadius = Math.max(0, getConfig().getInt("message-distance", 32));
-		String rpManager = getConfig().getString("resource-pack-manager", "minecraft");
-
-		this.soundManager = new StopwatchSoundManager(this, rpManager);
+		this.soundManager = new StopwatchSoundManager(this, config.rpManager());
 		this.stopwatchTask = new StopwatchTask(
 			soundManager,
 			localeManager,
 			stopwatchItem,
-			updateFrequency,
-			messageRadius
+			config
 		);
 
 		getServer().getPluginManager().registerEvents(new InventoryListener(stopwatchItem, stopwatchTask), this);
@@ -61,7 +57,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 			command.setTabCompleter(handler);
 		}
 
-		createStopwatchRecipe(rpManager);
+		createStopwatchRecipe(config);
 		this.scheduledTask = getServer().getScheduler().runTaskTimer(this, stopwatchTask, 0L, 1L);
 
 		getLogger().info("Stopwatch plugin by Renwixx & Vahgard has been enabled!");
@@ -84,15 +80,12 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 		reloadConfig();
 		saveDefaultLangFiles();
+		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
 		localeManager.loadMessages();
 
-		int updateFrequency = Math.max(1, getConfig().getInt("update-frequency-ticks", 2));
-		int messageRadius = Math.max(0, getConfig().getInt("message-distance", 32));
-		String rpManager = getConfig().getString("resource-pack-manager", "minecraft");
-
-		soundManager.setRpManager(rpManager);
-		stopwatchTask.updateSettings(updateFrequency, messageRadius);
-		createStopwatchRecipe(rpManager);
+		soundManager.setRpManager(config.rpManager());
+		stopwatchTask.updateConfig(config);
+		createStopwatchRecipe(config);
 	}
 
 	private void saveDefaultLangFiles() {
@@ -103,11 +96,11 @@ public final class StopwatchPlugin extends JavaPlugin {
 		}
 	}
 
-	private void createStopwatchRecipe(String rpManager) {
+	private void createStopwatchRecipe(PluginConfig config) {
 		if (Bukkit.getRecipe(stopwatchRecipeKey) != null)
 			return;
 
-		NamespacedKey modelKey = StopwatchItem.resolveModelKey(rpManager, getLogger());
+		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
 		ItemStack item = stopwatchItem.create(localeManager, modelKey);
 
 		ShapedRecipe recipe = new ShapedRecipe(stopwatchRecipeKey, item);

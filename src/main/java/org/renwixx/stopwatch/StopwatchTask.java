@@ -34,23 +34,28 @@ public class StopwatchTask implements Runnable {
 
 	private int updateFrequency;
 	private int messageRadius;
+	private Material startBlock;
+	private Material finishBlock;
+	private double blockOffsetY;
 
 	public StopwatchTask(
 		StopwatchSoundManager soundManager,
 		LocaleManager localeManager,
 		StopwatchItem stopwatchItem,
-		int updateFrequency,
-		int messageRadius
+		PluginConfig config
 	) {
 		this.soundManager = soundManager;
 		this.localeManager = localeManager;
 		this.stopwatchItem = stopwatchItem;
-		updateSettings(updateFrequency, messageRadius);
+		updateConfig(config);
 	}
 
-	public void updateSettings(int updateFrequency, int messageRadius) {
-		this.updateFrequency = Math.max(1, updateFrequency);
-		this.messageRadius = Math.max(0, messageRadius);
+	public void updateConfig(PluginConfig config) {
+		this.updateFrequency = config.updateFrequency();
+		this.messageRadius = config.messageRadius();
+		this.startBlock = config.startBlock();
+		this.finishBlock = config.finishBlock();
+		this.blockOffsetY = config.blockOffsetY();
 	}
 
 	@Override
@@ -65,12 +70,12 @@ public class StopwatchTask implements Runnable {
 					handleExtraFinish(player);
 					continue;
 				}
-				Block blockBelow = player.getLocation().subtract(0, 1.5, 0).getBlock();
-				if (blockBelow.getType() == Material.EMERALD_BLOCK)
+				Block blockBelow = player.getLocation().subtract(0, blockOffsetY, 0).getBlock();
+				if (blockBelow.getType() == finishBlock)
 					handleFinish(player, mainHand);
 			} else if (stopwatchItem.isStopwatch(mainHand) && !stopwatchItem.isActive(mainHand)) {
-				Block blockBelow = player.getLocation().subtract(0, 1.5, 0).getBlock();
-				if (blockBelow.getType() == Material.DIAMOND_BLOCK)
+				Block blockBelow = player.getLocation().subtract(0, blockOffsetY, 0).getBlock();
+				if (blockBelow.getType() == startBlock)
 					handleStart(player, mainHand);
 			}
 		}
