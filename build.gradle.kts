@@ -20,6 +20,8 @@ repositories {
 }
 
 dependencies {
+	// Keep plugin.yml api-version at '1.17' while compiling against 1.17.1 so Paper's Commodore
+	// rewrites InventoryView invokevirtual calls to invokeinterface on 1.21+ servers.
 	compileOnly("io.papermc.paper:paper-api:1.17.1-R0.1-SNAPSHOT")
 
 	testImplementation("io.papermc.paper:paper-api:1.17.1-R0.1-SNAPSHOT")

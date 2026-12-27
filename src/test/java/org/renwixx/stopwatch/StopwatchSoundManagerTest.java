@@ -45,7 +45,7 @@ class StopwatchSoundManagerTest {
 
 	@BeforeEach
 	void setUp() {
-		soundManager = new StopwatchSoundManager(plugin, "custom_rp");
+		soundManager = new StopwatchSoundManager(plugin, configWith("custom_rp", true, 0.25f, 8L));
 	}
 
 	@Test

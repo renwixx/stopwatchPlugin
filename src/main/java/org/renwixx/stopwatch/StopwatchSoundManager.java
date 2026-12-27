@@ -21,11 +21,6 @@ public class StopwatchSoundManager {
 	private float defaultVolume = 0.25f;
 	private long intervalTicks = 8L;
 
-	public StopwatchSoundManager(JavaPlugin plugin, String rpManager) {
-		this.plugin = plugin;
-		setRpManager(rpManager);
-	}
-
 	public StopwatchSoundManager(JavaPlugin plugin, PluginConfig config) {
 		this.plugin = plugin;
 		updateConfig(config);
