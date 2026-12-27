@@ -7,13 +7,13 @@ Hold the stopwatch in your main hand, step over a start block to begin timing, a
 ## Requirements
 
 - Paper (or a Paper fork like Purpur, Pufferfish, or Leaf) 1.17.1-1.21.4+
-- [Stopwatch Resource Pack](https://modrinth.com/resourcepack/stopwatchrp/) for custom idle/active textures and the ticking sound
+- Stopwatch Resource Pack (from releases at Modrinth) for custom idle/active textures and the ticking sound
 
 ## Installation
 
 1. Download the plugin JAR from [Releases](https://github.com/renwixx/stopwatchPlugin/releases).
 2. Drop it into your server's `plugins/` folder.
-3. Install the [resource pack](https://modrinth.com/resourcepack/stopwatchrp/) on your server.
+3. Install the resource pack on your server.
 4. Restart the server.
 
 ## How it works
