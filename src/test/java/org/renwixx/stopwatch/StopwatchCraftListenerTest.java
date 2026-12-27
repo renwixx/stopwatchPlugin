@@ -162,11 +162,12 @@ class StopwatchCraftListenerTest {
 	}
 
 	@Test
-	void onEntityPickupItem_playerPicksUpItem_refreshesItemIfOutdated() {
+	void onEntityPickupItem_playerPicksUpOutdatedItem_refreshesAndWritesBackToItemEntity() {
 		// Given
 		ItemStack pickedStack = mock(ItemStack.class);
 		Item itemEntity = mock(Item.class);
 		when(itemEntity.getItemStack()).thenReturn(pickedStack);
+		when(stopwatchItem.refreshIfOutdated(pickedStack, localeManager, config, MODEL_KEY)).thenReturn(true);
 		EntityPickupItemEvent event = new EntityPickupItemEvent(player, itemEntity, 0);
 
 		// When
@@ -174,6 +175,23 @@ class StopwatchCraftListenerTest {
 
 		// Then
 		verify(stopwatchItem).refreshIfOutdated(pickedStack, localeManager, config, MODEL_KEY);
+		verify(itemEntity).setItemStack(pickedStack);
+	}
+
+	@Test
+	void onEntityPickupItem_playerPicksUpFreshOrNonStopwatchItem_doesNotWriteBackToItemEntity() {
+		// Given
+		ItemStack pickedStack = mock(ItemStack.class);
+		Item itemEntity = mock(Item.class);
+		when(itemEntity.getItemStack()).thenReturn(pickedStack);
+		when(stopwatchItem.refreshIfOutdated(pickedStack, localeManager, config, MODEL_KEY)).thenReturn(false);
+		EntityPickupItemEvent event = new EntityPickupItemEvent(player, itemEntity, 0);
+
+		// When
+		listener.onEntityPickupItem(event);
+
+		// Then
+		verify(itemEntity, never()).setItemStack(any());
 	}
 
 	@Test
@@ -487,15 +505,12 @@ class StopwatchCraftListenerTest {
 	}
 
 	@Test
-	void onCraftItem_shiftClickUnevenMatrixDepletion_leavesResultOnIncompleteGrid() {
-		// NOTE: current behavior may be a bug — countMaxCrafts skips null depleted slots,
-		// so when one ingredient runs out while another remains, setResult(nextResult) still places a stopwatch.
-		// Given
+	void onCraftItem_shiftClickUnevenMatrixDepletion_clearsResultSlotWhenAnyIngredientRunsOut() {
+		// Given: quartz has 5, redstone has 2, 3 empty slots -> crafts 2, redstone depletes -> result must be cleared.
 		ItemStack result = mock(ItemStack.class);
-		ItemStack nextResult = mock(ItemStack.class);
 		ItemStack copy1 = mock(ItemStack.class);
 		ItemStack copy2 = mock(ItemStack.class);
-		when(result.clone()).thenReturn(nextResult, copy1, copy2);
+		when(result.clone()).thenReturn(copy1, copy2);
 
 		ItemStack quartz = mockStack(Material.QUARTZ, 5);
 		ItemStack redstone = mockStack(Material.REDSTONE, 2);
@@ -522,7 +537,9 @@ class StopwatchCraftListenerTest {
 		// Then
 		assertThat(matrix[1]).isNull();
 		verify(quartz).setAmount(3);
-		verify(craftingInventory).setResult(nextResult);
+		verify(craftingInventory).setResult(null);
+		verify(stopwatchItem).assignUniqueId(copy1);
+		verify(stopwatchItem).assignUniqueId(copy2);
 		verify(playerInventory).addItem(copy1);
 		verify(playerInventory).addItem(copy2);
 	}

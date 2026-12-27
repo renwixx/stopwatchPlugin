@@ -106,8 +106,11 @@ public class StopwatchItem {
 		if (inventory == null)
 			return;
 
-		for (ItemStack item : inventory.getContents())
-			refreshIfOutdated(item, localeManager, config, modelKey);
+		ItemStack[] contents = inventory.getContents();
+		for (int i = 0; i < contents.length; i++) {
+			if (refreshIfOutdated(contents[i], localeManager, config, modelKey))
+				inventory.setItem(i, contents[i]);
+		}
 	}
 
 	List<Component> buildLore(LocaleManager localeManager, PluginConfig config) {

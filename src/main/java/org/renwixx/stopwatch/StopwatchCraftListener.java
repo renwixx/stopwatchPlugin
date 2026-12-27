@@ -49,17 +49,20 @@ public class StopwatchCraftListener implements Listener {
 		stopwatchItem.refreshInventory(player.getInventory(), localeManager, config, modelKey);
 	}
 
-	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onInventoryOpen(InventoryOpenEvent event) {
 		stopwatchItem.refreshInventory(event.getInventory(), localeManager, config, modelKey);
 	}
 
-	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+	@EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
 	public void onEntityPickupItem(EntityPickupItemEvent event) {
 		if (!(event.getEntity() instanceof Player))
 			return;
 
-		stopwatchItem.refreshIfOutdated(event.getItem().getItemStack(), localeManager, config, modelKey);
+		// Item#getItemStack() returns a copy, so refreshed metadata must be written back to the entity.
+		ItemStack stack = event.getItem().getItemStack();
+		if (stopwatchItem.refreshIfOutdated(stack, localeManager, config, modelKey))
+			event.getItem().setItemStack(stack);
 	}
 
 	@EventHandler
@@ -112,7 +115,7 @@ public class StopwatchCraftListener implements Listener {
 
 		consumeMatrix(matrix, crafts);
 		craftingInventory.setMatrix(matrix);
-		if (countMaxCrafts(matrix) <= 0) {
+		if (crafts >= maxCrafts) {
 			craftingInventory.setResult(null);
 		} else {
 			ItemStack nextResult = result.clone();

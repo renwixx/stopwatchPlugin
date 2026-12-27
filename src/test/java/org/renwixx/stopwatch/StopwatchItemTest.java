@@ -437,6 +437,8 @@ class StopwatchItemTest {
 		// Then
 		verify(freshStopwatch, never()).setItemMeta(any());
 		verify(outdatedStopwatch).setItemMeta(outdatedMeta);
+		verify(inventory).setItem(3, outdatedStopwatch);
+		verify(inventory, never()).setItem(eq(2), any());
 	}
 
 	@Test
