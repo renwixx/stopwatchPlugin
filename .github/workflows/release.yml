@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and verify tests
+        run: ./gradlew clean build -PpluginVersion="${{ steps.version.outputs.version }}" --warning-mode all
+
+      - name: Generate changelog
+        shell: bash
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          RANGE="${PREV_TAG:+${PREV_TAG}..}${TAG}"
+
+          python3 - "$RANGE" "$PREV_TAG" "$TAG" "$GITHUB_REPOSITORY" > build/release-notes.md <<'EOF'
+          import re
+          import subprocess
+          import sys
+
+          commit_range, prev_tag, tag, repo = sys.argv[1:5]
+          raw = subprocess.check_output(
+              ["git", "log", commit_range, "--no-merges", "--pretty=format:%s (%h)"],
+              text=True,
+          ).splitlines()
+
+          sections = {
+              "Features": [],
+              "Bug Fixes": [],
+              "Refactoring & Performance": [],
+              "Build, CI & Tests": [],
+              "Other Changes": [],
+          }
+
+          pattern = re.compile(r"^([a-z]+)(?:\([^)]+\))?(!)?:\s*(.+)$")
+          for line in raw:
+              line = line.strip()
+              if not line:
+                  continue
+              m = pattern.match(line)
+              if not m:
+                  sections["Other Changes"].append(line)
+                  continue
+              kind, _, subject = m.groups()
+              if kind == "feat":
+                  sections["Features"].append(subject)
+              elif kind == "fix":
+                  sections["Bug Fixes"].append(subject)
+              elif kind in ("refactor", "perf"):
+                  sections["Refactoring & Performance"].append(subject)
+              elif kind in ("build", "ci", "test", "docs", "chore"):
+                  sections["Build, CI & Tests"].append(subject)
+              else:
+                  sections["Other Changes"].append(line)
+
+          out = []
+          for title, items in sections.items():
+              if items:
+                  out.append(f"### {title}")
+                  for item in items:
+                      out.append(f"- {item}")
+                  out.append("")
+
+          if not out:
+              out.append("No notable changes recorded.")
+              out.append("")
+
+          if prev_tag:
+              out.append(f"**Full Changelog:** https://github.com/{repo}/compare/{prev_tag}...{tag}")
+
+          print("\n".join(out).strip())
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Stopwatch ${{ steps.version.outputs.tag }}"
+          body_path: build/release-notes.md
+          prerelease: ${{ steps.version.outputs.prerelease }}
+          files: build/libs/stopwatchplugin-*.jar
