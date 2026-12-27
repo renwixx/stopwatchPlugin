@@ -7,6 +7,8 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Server;
+import org.bukkit.UnsafeValues;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemFactory;
 import org.bukkit.inventory.ItemStack;
@@ -36,6 +38,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -243,23 +246,35 @@ class StopwatchItemTest {
 	}
 
 	@Test
-	void refreshIfOutdated_secondGetItemMetaReturnsNull_returnsFalseWithoutUpdating() {
+	void refreshIfOutdated_clockWithNullMeta_returnsFalseWithoutUpdating() {
 		// Given
 		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
 		ItemStack clock = mock(ItemStack.class);
-		ItemMeta meta = mock(ItemMeta.class);
-		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
 		when(clock.getType()).thenReturn(Material.CLOCK);
 		when(clock.hasItemMeta()).thenReturn(true);
-		when(clock.getItemMeta()).thenReturn(meta, (ItemMeta) null);
-		when(meta.getPersistentDataContainer()).thenReturn(pdc);
-		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(null);
 
 		// When
 		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
 
 		// Then
 		assertThat(actual).isFalse();
+		verify(clock, times(1)).getItemMeta();
+		verify(clock, never()).setItemMeta(any());
+	}
+
+	@Test
+	void refreshIfOutdated_clockWithoutIdKey_returnsFalseReadingMetaOnce() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		ItemStack clock = mockClock(false);
+
+		// When
+		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(actual).isFalse();
+		verify(clock, times(1)).getItemMeta();
 		verify(clock, never()).setItemMeta(any());
 	}
 
@@ -335,6 +350,7 @@ class StopwatchItemTest {
 		assertThat(PlainTextComponentSerializer.plainText().serialize(nameCaptor.getValue())).isEqualTo("Stopwatch");
 		assertThat(loreCaptor.getValue()).hasSize(5);
 		verify(pdc).set(LORE_SIG_KEY, PersistentDataType.STRING, expectedSig);
+		verify(clock, times(1)).getItemMeta();
 		verify(clock).setItemMeta(meta);
 		verify(meta, never()).setCustomModelData(any());
 		verify(pdc, never()).set(eq(ACTIVE_KEY), any(), any());
@@ -497,17 +513,29 @@ class StopwatchItemTest {
 	}
 
 	@Test
-	void isActive_secondGetItemMetaReturnsNull_returnsFalse() {
+	void getState_activeIdleAndNonStopwatchItems_returnsExpectedStateReadingMetaOnce() {
+		ItemStack activeClock = mockClockWithActiveFlag((byte) 1);
+		ItemStack idleClock = mockClockWithActiveFlag((byte) 0);
+		ItemStack plainClock = mockClock(false);
+
+		assertThat(stopwatchItem.getState(activeClock)).isEqualTo(StopwatchItem.State.ACTIVE);
+		assertThat(stopwatchItem.getState(idleClock)).isEqualTo(StopwatchItem.State.IDLE);
+		assertThat(stopwatchItem.getState(plainClock)).isEqualTo(StopwatchItem.State.NONE);
+		assertThat(stopwatchItem.getState(null)).isEqualTo(StopwatchItem.State.NONE);
+		verify(activeClock, times(1)).getItemMeta();
+		verify(idleClock, times(1)).getItemMeta();
+		verify(plainClock, times(1)).getItemMeta();
+	}
+
+	@Test
+	void isActive_clockWithNullMeta_returnsFalseReadingMetaOnce() {
 		ItemStack clock = mock(ItemStack.class);
-		ItemMeta meta = mock(ItemMeta.class);
-		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
 		when(clock.getType()).thenReturn(Material.CLOCK);
 		when(clock.hasItemMeta()).thenReturn(true);
-		when(clock.getItemMeta()).thenReturn(meta, (ItemMeta) null);
-		when(meta.getPersistentDataContainer()).thenReturn(pdc);
-		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(null);
 
 		assertThat(stopwatchItem.isActive(clock)).isFalse();
+		verify(clock, times(1)).getItemMeta();
 	}
 
 	@Test
@@ -677,6 +705,37 @@ class StopwatchItemTest {
 		assertThat(StopwatchItem.resolveModelKey("   ", logger)).isEqualTo(NamespacedKey.minecraft("stopwatch"));
 		assertThat(StopwatchItem.resolveModelKey(":::", logger)).isEqualTo(NamespacedKey.minecraft("stopwatch"));
 		verifyNoInteractions(logger);
+	}
+
+	@Test
+	@SuppressWarnings("deprecation")
+	void blockTranslation_liveServerWithWallVariant_usesServerTranslationKey() {
+		Server server = mock(Server.class);
+		UnsafeValues unsafe = mock(UnsafeValues.class);
+		when(unsafe.getTranslationKey(Material.WALL_TORCH)).thenReturn("block.minecraft.torch");
+
+		Component actual;
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getServer).thenReturn(server);
+			bukkit.when(Bukkit::getUnsafe).thenReturn(unsafe);
+			actual = StopwatchItem.blockTranslation(Material.WALL_TORCH);
+		}
+
+		assertThat(containsTranslationKey(actual, "block.minecraft.torch")).isTrue();
+	}
+
+	@Test
+	void blockTranslation_liveServerThrowingException_fallsBackToRegistryKey() {
+		Server server = mock(Server.class);
+
+		Component actual;
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getServer).thenReturn(server);
+			bukkit.when(Bukkit::getUnsafe).thenReturn(null);
+			actual = StopwatchItem.blockTranslation(Material.DIAMOND_BLOCK);
+		}
+
+		assertThat(containsTranslationKey(actual, "block.minecraft.diamond_block")).isTrue();
 	}
 
 	@Test

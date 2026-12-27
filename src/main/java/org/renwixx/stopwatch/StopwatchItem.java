@@ -2,6 +2,7 @@ package org.renwixx.stopwatch;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.Inventory;
@@ -17,16 +18,24 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 public class StopwatchItem {
+
+	public enum State {
+		NONE,
+		IDLE,
+		ACTIVE
+	}
 
 	static final int IDLE_MODEL_DATA = 1;
 	static final int ACTIVE_MODEL_DATA = 2;
 
 	// ItemMeta#setItemModel(NamespacedKey) was introduced in Minecraft 1.21.2+.
 	private static final Method SET_ITEM_MODEL = findSetItemModelMethod();
+	private static final AtomicBoolean ITEM_MODEL_WARNING_LOGGED = new AtomicBoolean(false);
 
 	private final NamespacedKey idKey;
 	private final NamespacedKey activeKey;
@@ -75,15 +84,18 @@ public class StopwatchItem {
 		PluginConfig config,
 		NamespacedKey modelKey
 	) {
-		if (!isStopwatch(item))
+		if (item == null || item.getType() != Material.CLOCK || !item.hasItemMeta())
 			return false;
 
 		ItemMeta meta = item.getItemMeta();
 		if (meta == null)
 			return false;
 
-		String expectedSignature = loreSignature(localeManager, config, modelKey);
 		PersistentDataContainer pdc = meta.getPersistentDataContainer();
+		if (!pdc.has(idKey, PersistentDataType.BYTE))
+			return false;
+
+		String expectedSignature = loreSignature(localeManager, config, modelKey);
 		String currentSignature = pdc.get(loreSignatureKey, PersistentDataType.STRING);
 		if (expectedSignature.equals(currentSignature))
 			return false;
@@ -157,6 +169,27 @@ public class StopwatchItem {
 			+ ":" + Integer.toHexString(textHash);
 	}
 
+	public State getState(ItemStack item) {
+		if (item == null || item.getType() != Material.CLOCK || !item.hasItemMeta())
+			return State.NONE;
+
+		ItemMeta meta = item.getItemMeta();
+		if (meta == null)
+			return State.NONE;
+
+		PersistentDataContainer pdc = meta.getPersistentDataContainer();
+		if (!pdc.has(idKey, PersistentDataType.BYTE))
+			return State.NONE;
+
+		if (pdc.has(activeKey, PersistentDataType.BYTE))
+			return pdc.getOrDefault(activeKey, PersistentDataType.BYTE, (byte) 0) == 1 ? State.ACTIVE : State.IDLE;
+
+		// Backwards compatibility for active stopwatches crafted before activeKey existed.
+		return meta.hasCustomModelData() && meta.getCustomModelData() == ACTIVE_MODEL_DATA
+			? State.ACTIVE
+			: State.IDLE;
+	}
+
 	public boolean isStopwatch(ItemStack item) {
 		if (item == null || item.getType() != Material.CLOCK || !item.hasItemMeta())
 			return false;
@@ -169,19 +202,7 @@ public class StopwatchItem {
 	}
 
 	public boolean isActive(ItemStack item) {
-		if (!isStopwatch(item))
-			return false;
-
-		ItemMeta meta = item.getItemMeta();
-		if (meta == null)
-			return false;
-
-		PersistentDataContainer pdc = meta.getPersistentDataContainer();
-		if (pdc.has(activeKey, PersistentDataType.BYTE))
-			return pdc.getOrDefault(activeKey, PersistentDataType.BYTE, (byte) 0) == 1;
-
-		// Backwards compatibility for active stopwatches crafted before activeKey existed.
-		return meta.hasCustomModelData() && meta.getCustomModelData() == ACTIVE_MODEL_DATA;
+		return getState(item) == State.ACTIVE;
 	}
 
 	public void setActive(ItemStack item, boolean active) {
@@ -223,7 +244,17 @@ public class StopwatchItem {
 	}
 
 	static Component blockTranslation(Material block) {
-		// "block.minecraft.<id>" works identically across MC 1.17.1-1.21.4+ without newer Bukkit methods.
+		// Wall-variant blocks share their standing counterpart's client key (e.g. block.minecraft.torch).
+		if (Bukkit.getServer() != null) {
+			try {
+				String key = block.translationKey();
+				if (key != null && !key.isEmpty())
+					return Component.translatable(key);
+			} catch (RuntimeException ignored) {
+				// Headless/mock server without UnsafeValues falls back to the registry key below.
+			}
+		}
+
 		return Component.translatable("block.minecraft." + block.getKey().getKey());
 	}
 
@@ -252,7 +283,13 @@ public class StopwatchItem {
 
 		try {
 			SET_ITEM_MODEL.invoke(meta, modelKey);
-		} catch (ReflectiveOperationException ignored) {
+		} catch (ReflectiveOperationException e) {
+			if (ITEM_MODEL_WARNING_LOGGED.compareAndSet(false, true)) {
+				Logger logger = Bukkit.getServer() != null
+					? Bukkit.getLogger()
+					: Logger.getLogger(StopwatchItem.class.getName());
+				logger.warning("Failed to apply item_model '" + modelKey + "': " + e.getMessage());
+			}
 		}
 	}
 
