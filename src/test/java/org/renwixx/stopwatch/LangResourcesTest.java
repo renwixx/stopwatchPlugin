@@ -89,6 +89,7 @@ class LangResourcesTest {
 			"command.usage",
 			"command.player-only",
 			"command.player-not-found",
+			"command.player-dead",
 			"command.give-self",
 			"command.give-other",
 			"command.received",

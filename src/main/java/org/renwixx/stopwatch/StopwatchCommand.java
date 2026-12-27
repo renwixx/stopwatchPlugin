@@ -50,6 +50,10 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 				sender.sendMessage(localeManager.getComponent(sender, "command.no-permission"));
 				return true;
 			}
+			if (args.length > 1) {
+				sender.sendMessage(localeManager.getComponent(sender, "command.usage"));
+				return true;
+			}
 			openMenuAction.accept(player);
 			return true;
 		}
@@ -60,6 +64,10 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 				sender.sendMessage(localeManager.getComponent(sender, "command.no-permission"));
 				return true;
 			}
+			if (args.length > 1) {
+				sender.sendMessage(localeManager.getComponent(sender, "command.usage"));
+				return true;
+			}
 			reloadAction.run();
 			sender.sendMessage(localeManager.getComponent(sender, "command.reload"));
 			return true;
@@ -68,6 +76,10 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 		if ("give".equals(sub)) {
 			if (!sender.hasPermission(ADMIN_PERMISSION)) {
 				sender.sendMessage(localeManager.getComponent(sender, "command.no-permission"));
+				return true;
+			}
+			if (args.length > 2) {
+				sender.sendMessage(localeManager.getComponent(sender, "command.usage"));
 				return true;
 			}
 			handleGive(sender, args);
@@ -115,21 +127,36 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 				sender.sendMessage(localeManager.getComponent(sender, "command.player-only"));
 				return;
 			}
+			if (player.isDead()) {
+				sender.sendMessage(localeManager.getComponent(
+					sender,
+					"command.player-dead",
+					Map.of("%player_name%", player.displayName())
+				));
+				return;
+			}
 			giveAction.accept(player);
 			sender.sendMessage(localeManager.getComponent(sender, "command.give-self"));
 			return;
 		}
 
 		String targetName = args[1];
-		Player target = Bukkit.getPlayerExact(targetName);
-		if (target == null)
-			target = Bukkit.getPlayer(targetName);
+		Player target = findTarget(sender, targetName);
 
 		if (target == null) {
 			sender.sendMessage(localeManager.getComponent(
 				sender,
 				"command.player-not-found",
 				Map.of("%player_name%", Component.text(targetName))
+			));
+			return;
+		}
+
+		if (target.isDead()) {
+			sender.sendMessage(localeManager.getComponent(
+				sender,
+				"command.player-dead",
+				Map.of("%player_name%", target.displayName())
 			));
 			return;
 		}
@@ -145,5 +172,37 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 			));
 			target.sendMessage(localeManager.getComponent(target, "command.received"));
 		}
+	}
+
+	private static Player findTarget(CommandSender sender, String targetName) {
+		Player viewer = sender instanceof Player player ? player : null;
+		Player exact = Bukkit.getPlayerExact(targetName);
+		if (exact != null && (viewer == null || exact.equals(viewer) || viewer.canSee(exact)))
+			return exact;
+
+		if (viewer == null)
+			return Bukkit.getPlayer(targetName);
+
+		String lower = targetName.toLowerCase(Locale.ROOT);
+		Player bestMatch = null;
+		int bestDelta = Integer.MAX_VALUE;
+		for (Player online : Bukkit.getOnlinePlayers()) {
+			if (!online.equals(viewer) && !viewer.canSee(online))
+				continue;
+
+			String name = online.getName();
+			if (!name.toLowerCase(Locale.ROOT).startsWith(lower))
+				continue;
+
+			int delta = name.length() - lower.length();
+			if (delta < bestDelta) {
+				bestMatch = online;
+				bestDelta = delta;
+				if (delta == 0)
+					break;
+			}
+		}
+
+		return bestMatch;
 	}
 }

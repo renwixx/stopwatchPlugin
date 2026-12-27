@@ -4,6 +4,7 @@ command:
   usage: "&cВикористання: /stopwatch [menu|info|give|reload]"
   player-only: "&cЦя команда доступна лише гравцям."
   player-not-found: "&cГравця &f%player_name% &cне знайдено."
+  player-dead: "&cНеможливо видати секундомір мертвому гравцю &f%player_name%&c."
   give-self: "&2Ви отримали секундомір."
   give-other: "&2Секундомір видано гравцю &f%player_name%&2."
   received: "&2Ви отримали секундомір."

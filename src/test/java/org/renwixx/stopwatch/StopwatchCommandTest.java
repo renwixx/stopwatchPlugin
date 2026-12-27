@@ -200,6 +200,7 @@ class StopwatchCommandTest {
 		Component adminMsg = Component.text("Gave to Alex");
 		Component targetMsg = Component.text("Received stopwatch");
 		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(playerSender.canSee(target)).thenReturn(true);
 		when(target.displayName()).thenReturn(targetName);
 		when(localeManager.getComponent(playerSender, "command.give-other", Map.of("%player_name%", targetName)))
 			.thenReturn(adminMsg);
@@ -287,6 +288,110 @@ class StopwatchCommandTest {
 
 		verify(giveAction, never()).accept(any());
 		verify(consoleSender).sendMessage(notFound);
+	}
+
+	@Test
+	void onCommand_giveVanishedPlayerAsPlayerAdmin_sendsPlayerNotFoundWithoutLeaking() {
+		Player vanished = mock(Player.class);
+		Component notFound = Component.text("Not found");
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(playerSender.canSee(vanished)).thenReturn(false);
+		when(localeManager.getComponent(playerSender, "command.player-not-found", Map.of("%player_name%", Component.text("Alex"))))
+			.thenReturn(notFound);
+
+		Collection<? extends Player> online = List.of(playerSender, vanished);
+		when(playerSender.getName()).thenReturn("Steve");
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(() -> Bukkit.getPlayerExact("Alex")).thenReturn(vanished);
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> online);
+
+			boolean actual = stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "give", "Alex" });
+
+			assertThat(actual).isTrue();
+		}
+
+		verify(giveAction, never()).accept(any());
+		verify(playerSender).sendMessage(notFound);
+	}
+
+	@Test
+	void onCommand_givePrefixWithVanishedExactMatchAsPlayerAdmin_selectsVisiblePrefixMatch() {
+		Player vanishedExact = mock(Player.class);
+		Player visiblePrefix = mock(Player.class);
+		Component visibleDisplay = Component.text("Alexander");
+		Component adminMsg = Component.text("Gave to Alexander");
+		Component targetMsg = Component.text("Received");
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(playerSender.canSee(vanishedExact)).thenReturn(false);
+		when(playerSender.canSee(visiblePrefix)).thenReturn(true);
+		when(visiblePrefix.getName()).thenReturn("Alexander");
+		when(visiblePrefix.displayName()).thenReturn(visibleDisplay);
+		when(localeManager.getComponent(playerSender, "command.give-other", Map.of("%player_name%", visibleDisplay)))
+			.thenReturn(adminMsg);
+		when(localeManager.getComponent(visiblePrefix, "command.received")).thenReturn(targetMsg);
+
+		Collection<? extends Player> online = List.of(vanishedExact, visiblePrefix);
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(() -> Bukkit.getPlayerExact("Alex")).thenReturn(vanishedExact);
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> online);
+
+			boolean actual = stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "give", "Alex" });
+
+			assertThat(actual).isTrue();
+		}
+
+		verify(giveAction).accept(visiblePrefix);
+		verify(playerSender).sendMessage(adminMsg);
+		verify(visiblePrefix).sendMessage(targetMsg);
+	}
+
+	@Test
+	void onCommand_giveDeadTargetOrDeadSelf_sendsPlayerDeadWithoutGiving() {
+		Player deadTarget = mock(Player.class);
+		Component deadDisplay = Component.text("Alex");
+		Component deadSelfDisplay = Component.text("Steve");
+		Component deadTargetMsg = Component.text("Alex is dead");
+		Component deadSelfMsg = Component.text("Steve is dead");
+		when(consoleSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(deadTarget.isDead()).thenReturn(true);
+		when(deadTarget.displayName()).thenReturn(deadDisplay);
+		when(localeManager.getComponent(consoleSender, "command.player-dead", Map.of("%player_name%", deadDisplay)))
+			.thenReturn(deadTargetMsg);
+
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(playerSender.isDead()).thenReturn(true);
+		when(playerSender.displayName()).thenReturn(deadSelfDisplay);
+		when(localeManager.getComponent(playerSender, "command.player-dead", Map.of("%player_name%", deadSelfDisplay)))
+			.thenReturn(deadSelfMsg);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(() -> Bukkit.getPlayerExact("Alex")).thenReturn(deadTarget);
+
+			stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "give", "Alex" });
+			stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "give" });
+		}
+
+		verify(giveAction, never()).accept(any());
+		verify(consoleSender).sendMessage(deadTargetMsg);
+		verify(playerSender).sendMessage(deadSelfMsg);
+	}
+
+	@Test
+	void onCommand_extraTrailingArguments_sendsUsageWithoutExecutingSubcommand() {
+		Component usage = Component.text("Usage");
+		when(playerSender.hasPermission("stopwatch.use")).thenReturn(true);
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(localeManager.getComponent(playerSender, "command.usage")).thenReturn(usage);
+
+		stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "menu", "extra" });
+		stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "info", "extra" });
+		stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "reload", "extra" });
+		stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "give", "Steve", "64" });
+
+		verify(playerSender, times(4)).sendMessage(usage);
+		verify(openMenuAction, never()).accept(any());
+		verify(reloadAction, never()).run();
+		verify(giveAction, never()).accept(any());
 	}
 
 	@Test
