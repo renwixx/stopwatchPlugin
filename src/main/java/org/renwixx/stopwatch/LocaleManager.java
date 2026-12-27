@@ -42,16 +42,18 @@ public class LocaleManager {
 		this.defaultLocale = config.defaultLocale();
 
 		for (String code : BUILT_IN_LOCALES)
-			loadLocale(code);
+			loadLocale(code, new File(plugin.getDataFolder(), "lang/" + code + ".yml"), true);
 
 		File langDir = new File(plugin.getDataFolder(), "lang");
 		File[] files = langDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
 		if (files != null) {
 			for (File file : files) {
+				if (!file.isFile())
+					continue;
 				String fileName = file.getName();
 				String code = fileName.substring(0, fileName.length() - 4).toLowerCase(Locale.ROOT);
-				if (!locales.containsKey(code))
-					loadLocale(code);
+				if (!code.isEmpty() && !locales.containsKey(code))
+					loadLocale(code, file, false);
 			}
 		}
 
@@ -124,24 +126,24 @@ public class LocaleManager {
 		return config.getString(key);
 	}
 
-	private void loadLocale(String localeCode) {
+	private void loadLocale(String localeCode, File langFile, boolean builtIn) {
 		String resourcePath = "lang/" + localeCode + ".yml";
-		File langFile = new File(plugin.getDataFolder(), resourcePath);
 
-		if (!langFile.exists() && hasResource(resourcePath))
+		if (builtIn && !langFile.exists() && hasResource(resourcePath))
 			plugin.saveResource(resourcePath, false);
 
-		FileConfiguration config = langFile.exists()
+		FileConfiguration config = langFile.exists() && langFile.isFile()
 			? YamlConfiguration.loadConfiguration(langFile)
 			: new YamlConfiguration();
 
-		applyDefaults(config, resourcePath);
+		if (builtIn)
+			applyDefaults(config, resourcePath);
+
 		locales.put(localeCode, config);
 	}
 
 	private void applyDefaults(FileConfiguration config, String resourcePath) {
-		String fallbackPath = "lang/" + FALLBACK_LOCALE + ".yml";
-		try (InputStream stream = openResourceOrFallback(resourcePath, fallbackPath)) {
+		try (InputStream stream = plugin.getResource(resourcePath)) {
 			if (stream == null)
 				return;
 
@@ -151,14 +153,6 @@ public class LocaleManager {
 		} catch (IOException e) {
 			plugin.getLogger().warning("Failed to load default locale resource: " + e.getMessage());
 		}
-	}
-
-	private InputStream openResourceOrFallback(String primaryPath, String fallbackPath) {
-		InputStream stream = plugin.getResource(primaryPath);
-		if (stream != null || primaryPath.equals(fallbackPath))
-			return stream;
-
-		return plugin.getResource(fallbackPath);
 	}
 
 	private boolean hasResource(String resourcePath) {

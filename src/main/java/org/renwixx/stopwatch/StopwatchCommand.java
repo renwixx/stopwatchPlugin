@@ -83,7 +83,7 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 	public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, String[] args) {
 		if (args.length == 1) {
 			List<String> options = new ArrayList<>();
-			if (sender.hasPermission(USE_PERMISSION)) {
+			if (sender instanceof Player && sender.hasPermission(USE_PERMISSION)) {
 				options.add("menu");
 				options.add("info");
 			}

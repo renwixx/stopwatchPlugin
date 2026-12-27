@@ -19,6 +19,8 @@ import org.bukkit.inventory.meta.ItemMeta;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 
 public class StopwatchMenu implements Listener {
 
@@ -34,20 +36,37 @@ public class StopwatchMenu implements Listener {
 	private static final String CLICK_SOUND = "minecraft:ui.button.click";
 
 	static final class MenuHolder implements InventoryHolder {
+		private Inventory inventory;
+
+		void setInventory(Inventory inventory) {
+			this.inventory = inventory;
+		}
+
 		@Override
 		public Inventory getInventory() {
-			return null;
+			return inventory;
 		}
 	}
 
 	private final LocaleManager localeManager;
 	private final PlayerPreferences preferences;
+	private final Consumer<Player> onSoundChanged;
 	private PluginConfig config;
 
 	public StopwatchMenu(LocaleManager localeManager, PlayerPreferences preferences, PluginConfig config) {
+		this(localeManager, preferences, config, player -> {});
+	}
+
+	public StopwatchMenu(
+		LocaleManager localeManager,
+		PlayerPreferences preferences,
+		PluginConfig config,
+		Consumer<Player> onSoundChanged
+	) {
 		this.localeManager = localeManager;
 		this.preferences = preferences;
 		this.config = config;
+		this.onSoundChanged = onSoundChanged != null ? onSoundChanged : player -> {};
 	}
 
 	public void updateConfig(PluginConfig config) {
@@ -56,7 +75,9 @@ public class StopwatchMenu implements Listener {
 
 	public void open(Player player) {
 		Component title = localeManager.getComponent(player, "menu.title");
-		Inventory inventory = Bukkit.createInventory(new MenuHolder(), MENU_SIZE, title);
+		MenuHolder holder = new MenuHolder();
+		Inventory inventory = Bukkit.createInventory(holder, MENU_SIZE, title);
+		holder.setInventory(inventory);
 		populate(inventory, player);
 		player.openInventory(inventory);
 	}
@@ -92,6 +113,7 @@ public class StopwatchMenu implements Listener {
 					preferences.cycleTickSoundVolume(player, config);
 				else
 					preferences.toggleTickSound(player, config);
+				onSoundChanged.accept(player);
 				yield true;
 			}
 			case SLOT_ACTIONBAR -> {
@@ -124,7 +146,7 @@ public class StopwatchMenu implements Listener {
 	}
 
 	private ItemStack buildStartInfoItem(Player player) {
-		Material icon = config.startBlocks().iterator().next();
+		Material icon = pickIcon(config.startBlocks(), PluginConfig.DEFAULT_START_BLOCK);
 		List<Component> lore = new ArrayList<>();
 		for (Material block : config.startBlocks())
 			lore.add(Component.text("• ", NamedTextColor.GRAY).append(StopwatchItem.blockTranslation(block).color(NamedTextColor.AQUA)));
@@ -139,7 +161,7 @@ public class StopwatchMenu implements Listener {
 	}
 
 	private ItemStack buildFinishInfoItem(Player player) {
-		Material icon = config.finishBlocks().iterator().next();
+		Material icon = pickIcon(config.finishBlocks(), PluginConfig.DEFAULT_FINISH_BLOCK);
 		List<Component> lore = new ArrayList<>();
 		for (Material block : config.finishBlocks())
 			lore.add(Component.text("• ", NamedTextColor.GRAY).append(StopwatchItem.blockTranslation(block).color(NamedTextColor.GREEN)));
@@ -149,6 +171,15 @@ public class StopwatchMenu implements Listener {
 		lore.add(localeManager.getComponent(player, breakKey));
 
 		return createItem(icon, localeManager.getComponent(player, "menu.info.finish-title"), lore);
+	}
+
+	private static Material pickIcon(Set<Material> blocks, Material fallback) {
+		for (Material block : blocks) {
+			if (block.isItem())
+				return block;
+		}
+
+		return fallback;
 	}
 
 	private ItemStack buildSoundItem(Player player) {

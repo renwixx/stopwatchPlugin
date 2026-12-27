@@ -42,7 +42,8 @@ public record PluginConfig(
 		TICKS;
 
 		public String format(int ticks) {
-			long totalMillis = (long) ticks * 50;
+			int safeTicks = Math.max(0, ticks);
+			long totalMillis = (long) safeTicks * 50;
 			long hours = totalMillis / 3_600_000;
 			long minutes = (totalMillis % 3_600_000) / 60_000;
 			long seconds = (totalMillis % 60_000) / 1_000;
@@ -54,7 +55,7 @@ public record PluginConfig(
 					? String.format("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
 					: String.format("%02d:%02d.%03d", minutes, seconds, millis);
 				case SECONDS -> String.format(Locale.ROOT, "%.3fs", totalMillis / 1000.0);
-				case TICKS -> ticks + "t";
+				case TICKS -> safeTicks + "t";
 			};
 		}
 
@@ -192,6 +193,10 @@ public record PluginConfig(
 
 		boolean tickEnabled = config.getBoolean("sound.tick-enabled", true);
 		double rawVolume = config.getDouble("sound.tick-volume", 0.25);
+		if (!Double.isFinite(rawVolume)) {
+			warn(logger, "Invalid sound.tick-volume '" + rawVolume + "'. Falling back to 0.25.");
+			rawVolume = 0.25;
+		}
 		float tickVolume = (float) Math.max(0.0, Math.min(1.0, rawVolume));
 		long tickInterval = Math.max(1L, config.getLong("sound.tick-interval-ticks", 8L));
 

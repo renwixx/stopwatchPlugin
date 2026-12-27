@@ -67,6 +67,18 @@ class StopwatchCommandTest {
 	}
 
 	@Test
+	void onCommand_menuAndInfoSubcommandsAsPlayerWithUsePermission_opensMenu() {
+		when(playerSender.hasPermission("stopwatch.use")).thenReturn(true);
+
+		boolean menuResult = stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "MENU" });
+		boolean infoResult = stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "Info" });
+
+		assertThat(menuResult).isTrue();
+		assertThat(infoResult).isTrue();
+		verify(openMenuAction, org.mockito.Mockito.times(2)).accept(playerSender);
+	}
+
+	@Test
 	void onCommand_menuSubcommandWithoutUsePermission_sendsNoPermission() {
 		Component noPerm = Component.text("No permission");
 		when(playerSender.hasPermission("stopwatch.use")).thenReturn(false);
@@ -80,14 +92,16 @@ class StopwatchCommandTest {
 	}
 
 	@Test
-	void onCommand_infoAsConsole_sendsPlayerOnlyMessage() {
+	void onCommand_noArgsOrInfoAsConsole_sendsPlayerOnlyMessage() {
 		Component playerOnly = Component.text("Player only");
 		when(localeManager.getComponent(consoleSender, "command.player-only")).thenReturn(playerOnly);
 
-		boolean actual = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "info" });
+		boolean noArgsResult = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[0]);
+		boolean infoResult = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "info" });
 
-		assertThat(actual).isTrue();
-		verify(consoleSender).sendMessage(playerOnly);
+		assertThat(noArgsResult).isTrue();
+		assertThat(infoResult).isTrue();
+		verify(consoleSender, org.mockito.Mockito.times(2)).sendMessage(playerOnly);
 		verify(openMenuAction, never()).accept(any());
 	}
 
@@ -118,6 +132,32 @@ class StopwatchCommandTest {
 	}
 
 	@Test
+	void onCommand_giveWithoutAdminPermission_sendsNoPermission() {
+		Component noPerm = Component.text("No permission");
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(false);
+		when(localeManager.getComponent(playerSender, "command.no-permission")).thenReturn(noPerm);
+
+		boolean actual = stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "give" });
+
+		assertThat(actual).isTrue();
+		verify(playerSender).sendMessage(noPerm);
+		verify(giveAction, never()).accept(any());
+	}
+
+	@Test
+	void onCommand_giveWithoutTargetAsConsole_sendsPlayerOnlyMessage() {
+		Component playerOnly = Component.text("Player only");
+		when(consoleSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(localeManager.getComponent(consoleSender, "command.player-only")).thenReturn(playerOnly);
+
+		boolean actual = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "give" });
+
+		assertThat(actual).isTrue();
+		verify(consoleSender).sendMessage(playerOnly);
+		verify(giveAction, never()).accept(any());
+	}
+
+	@Test
 	void onCommand_giveSelfAsAdminPlayer_givesToSelfAndSendsConfirmation() {
 		Component msg = Component.text("Gave self");
 		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
@@ -131,7 +171,26 @@ class StopwatchCommandTest {
 	}
 
 	@Test
-	void onCommand_giveOtherOnlinePlayer_givesToTargetAndNotifiesBoth() {
+	void onCommand_giveExplicitSelfByName_sendsGiveSelfOnly() {
+		Component selfMsg = Component.text("Gave self");
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(localeManager.getComponent(playerSender, "command.give-self")).thenReturn(selfMsg);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(() -> Bukkit.getPlayerExact("Steve")).thenReturn(playerSender);
+
+			boolean actual = stopwatchCommand.onCommand(playerSender, command, "stopwatch", new String[] { "give", "Steve" });
+
+			assertThat(actual).isTrue();
+		}
+
+		verify(giveAction).accept(playerSender);
+		verify(playerSender).sendMessage(selfMsg);
+		verify(localeManager, never()).getComponent(any(), org.mockito.ArgumentMatchers.eq("command.received"));
+	}
+
+	@Test
+	void onCommand_giveOtherOnlinePlayerByExactName_givesToTargetAndNotifiesBoth() {
 		Player target = mock(Player.class);
 		Component targetName = Component.text("Alex");
 		Component adminMsg = Component.text("Gave to Alex");
@@ -146,6 +205,32 @@ class StopwatchCommandTest {
 			bukkit.when(() -> Bukkit.getPlayerExact("Alex")).thenReturn(target);
 
 			boolean actual = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "give", "Alex" });
+
+			assertThat(actual).isTrue();
+		}
+
+		verify(giveAction).accept(target);
+		verify(consoleSender).sendMessage(adminMsg);
+		verify(target).sendMessage(targetMsg);
+	}
+
+	@Test
+	void onCommand_giveOtherOnlinePlayerByPartialName_fallsBackToGetPlayer() {
+		Player target = mock(Player.class);
+		Component targetName = Component.text("Alexander");
+		Component adminMsg = Component.text("Gave to Alexander");
+		Component targetMsg = Component.text("Received stopwatch");
+		when(consoleSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(target.displayName()).thenReturn(targetName);
+		when(localeManager.getComponent(consoleSender, "command.give-other", Map.of("%player_name%", targetName)))
+			.thenReturn(adminMsg);
+		when(localeManager.getComponent(target, "command.received")).thenReturn(targetMsg);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(() -> Bukkit.getPlayerExact("Ale")).thenReturn(null);
+			bukkit.when(() -> Bukkit.getPlayer("Ale")).thenReturn(target);
+
+			boolean actual = stopwatchCommand.onCommand(consoleSender, command, "stopwatch", new String[] { "give", "Ale" });
 
 			assertThat(actual).isTrue();
 		}
@@ -197,6 +282,44 @@ class StopwatchCommandTest {
 	}
 
 	@Test
+	void onTabComplete_firstArgWithOnlyUsePermission_returnsMenuAndInfo() {
+		when(playerSender.hasPermission("stopwatch.use")).thenReturn(true);
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(false);
+
+		List<String> actual = stopwatchCommand.onTabComplete(playerSender, command, "stopwatch", new String[] { "" });
+
+		assertThat(actual).containsExactly("menu", "info");
+	}
+
+	@Test
+	void onTabComplete_firstArgWithOnlyAdminPermission_filtersMatchingAdminSubcommands() {
+		when(consoleSender.hasPermission("stopwatch.admin")).thenReturn(true);
+
+		List<String> actual = stopwatchCommand.onTabComplete(consoleSender, command, "stopwatch", new String[] { "r" });
+
+		assertThat(actual).containsExactly("reload");
+	}
+
+	@Test
+	void onTabComplete_firstArgAsConsoleWithAllPermissions_omitsPlayerOnlySubcommands() {
+		when(consoleSender.hasPermission("stopwatch.admin")).thenReturn(true);
+
+		List<String> actual = stopwatchCommand.onTabComplete(consoleSender, command, "stopwatch", new String[] { "" });
+
+		assertThat(actual).containsExactly("give", "reload");
+	}
+
+	@Test
+	void onTabComplete_firstArgWithoutPermissions_returnsEmptyList() {
+		when(playerSender.hasPermission("stopwatch.use")).thenReturn(false);
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(false);
+
+		List<String> actual = stopwatchCommand.onTabComplete(playerSender, command, "stopwatch", new String[] { "" });
+
+		assertThat(actual).isEmpty();
+	}
+
+	@Test
 	void onTabComplete_giveSecondArgAsAdmin_returnsMatchingOnlinePlayers() {
 		Player steve = mock(Player.class);
 		Player alex = mock(Player.class);
@@ -212,5 +335,14 @@ class StopwatchCommandTest {
 
 			assertThat(actual).containsExactly("Steve");
 		}
+	}
+
+	@Test
+	void onTabComplete_giveSecondArgWithoutAdminOrOtherArgs_returnsEmptyList() {
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(false);
+
+		assertThat(stopwatchCommand.onTabComplete(playerSender, command, "stopwatch", new String[] { "give", "s" })).isEmpty();
+		assertThat(stopwatchCommand.onTabComplete(playerSender, command, "stopwatch", new String[] { "reload", "" })).isEmpty();
+		assertThat(stopwatchCommand.onTabComplete(playerSender, command, "stopwatch", new String[] { "give", "Steve", "extra" })).isEmpty();
 	}
 }

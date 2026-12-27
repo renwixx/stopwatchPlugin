@@ -52,7 +52,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 		this.soundManager = new StopwatchSoundManager(this, config);
 		this.stopwatchTask = new StopwatchTask(soundManager, localeManager, stopwatchItem, preferences, config);
 		this.craftListener = new StopwatchCraftListener(stopwatchItem, localeManager, stopwatchRecipeKey, config, modelKey);
-		this.stopwatchMenu = new StopwatchMenu(localeManager, preferences, config);
+		this.stopwatchMenu = new StopwatchMenu(localeManager, preferences, config, stopwatchTask::refreshSound);
 
 		getServer().getPluginManager().registerEvents(new InventoryListener(stopwatchItem, stopwatchTask), this);
 		getServer().getPluginManager().registerEvents(craftListener, this);

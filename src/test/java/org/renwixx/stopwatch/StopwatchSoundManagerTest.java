@@ -1,6 +1,7 @@
 package org.renwixx.stopwatch;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.SoundCategory;
 import org.bukkit.entity.Player;
@@ -14,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Set;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -44,6 +46,39 @@ class StopwatchSoundManagerTest {
 	@BeforeEach
 	void setUp() {
 		soundManager = new StopwatchSoundManager(plugin, "custom_rp");
+	}
+
+	@Test
+	void constructorWithConfig_appliesSoundNamespaceVolumeAndInterval() {
+		// Given
+		PluginConfig config = configWith("oraxen:", true, 0.6f, 4L);
+		StopwatchSoundManager configuredManager = new StopwatchSoundManager(plugin, config);
+		Player player = mockOnlinePlayer(UUID.randomUUID());
+		Location location = new Location(null, 1.0, 64.0, 2.0);
+		when(player.getLocation()).thenReturn(location);
+		stubSchedulerReturning(mock(BukkitTask.class));
+		ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+
+		// When
+		configuredManager.startTicking(player);
+		verify(scheduler).runTaskTimer(eq(plugin), runnableCaptor.capture(), eq(0L), eq(4L));
+		runnableCaptor.getValue().run();
+
+		// Then
+		verify(player).playSound(location, "oraxen:stopwatch", SoundCategory.MASTER, 0.6f, 1.0f);
+	}
+
+	@Test
+	void updateConfig_disabledDefaultSound_preventsDefaultStartTicking() {
+		// Given
+		soundManager.updateConfig(configWith("minecraft", false, 0.5f, 10L));
+		Player player = mockPlayer(UUID.randomUUID());
+
+		// When
+		soundManager.startTicking(player);
+
+		// Then
+		verify(plugin, never()).getServer();
 	}
 
 	@Test
@@ -94,9 +129,9 @@ class StopwatchSoundManagerTest {
 	}
 
 	@Test
-	void setRpManager_namespaceWithTrailingColonAndUppercase_normalizesSoundKey() {
+	void setRpManager_namespaceWithTrailingColonsAndUppercase_normalizesSoundKey() {
 		// Given
-		soundManager.setRpManager("  MyPack: ");
+		soundManager.setRpManager("  MyPack::: ");
 		Player player = mockOnlinePlayer(UUID.randomUUID());
 		Location location = new Location(null, 0.0, 64.0, 0.0);
 		when(player.getLocation()).thenReturn(location);
@@ -113,9 +148,28 @@ class StopwatchSoundManagerTest {
 	}
 
 	@Test
-	void setRpManager_blankNamespace_defaultsToMinecraftNamespace() {
+	void setRpManager_nullOrBlankNamespace_defaultsToMinecraftNamespace() {
 		// Given
-		soundManager.setRpManager("   ");
+		soundManager.setRpManager(null);
+		Player player = mockOnlinePlayer(UUID.randomUUID());
+		Location location = new Location(null, 0.0, 64.0, 0.0);
+		when(player.getLocation()).thenReturn(location);
+		stubSchedulerReturning(mock(BukkitTask.class));
+		ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+
+		// When
+		soundManager.startTicking(player);
+		verify(scheduler).runTaskTimer(eq(plugin), runnableCaptor.capture(), eq(0L), eq(8L));
+		runnableCaptor.getValue().run();
+
+		// Then
+		verify(player).playSound(location, "minecraft:stopwatch", SoundCategory.MASTER, 0.25f, 1.0f);
+	}
+
+	@Test
+	void setRpManager_invalidNamespace_fallsBackToMinecraftNamespace() {
+		// Given
+		soundManager.setRpManager("bad space!");
 		Player player = mockOnlinePlayer(UUID.randomUUID());
 		Location location = new Location(null, 0.0, 64.0, 0.0);
 		when(player.getLocation()).thenReturn(location);
@@ -148,6 +202,25 @@ class StopwatchSoundManagerTest {
 		// Then
 		verify(player, never()).playSound(any(Location.class), anyString(), any(SoundCategory.class), anyFloat(), anyFloat());
 		verify(task, times(1)).cancel();
+	}
+
+	@Test
+	void startTicking_offlineTickAfterMapAlreadyCleared_cancelsViaTaskReferenceFallback() {
+		// Given
+		Player player = mockPlayer(UUID.randomUUID());
+		when(player.isOnline()).thenReturn(true, false);
+		BukkitTask task = mock(BukkitTask.class);
+		stubSchedulerReturning(task);
+		ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+
+		// When
+		soundManager.startTicking(player);
+		verify(scheduler).runTaskTimer(eq(plugin), runnableCaptor.capture(), eq(0L), eq(8L));
+		soundManager.stopAll();
+		runnableCaptor.getValue().run();
+
+		// Then
+		verify(task, times(2)).cancel();
 	}
 
 	@Test
@@ -247,13 +320,37 @@ class StopwatchSoundManagerTest {
 	}
 
 	@Test
-	void startTicking_disabledOrZeroVolume_doesNotScheduleTask() {
+	void startTicking_disabledZeroNegativeOrNonFiniteVolume_doesNotScheduleTask() {
 		Player player = mockPlayer(UUID.randomUUID());
 
 		soundManager.startTicking(player, false, 0.5f);
 		soundManager.startTicking(player, true, 0.0f);
+		soundManager.startTicking(player, true, -0.25f);
+		soundManager.startTicking(player, true, Float.NaN);
+		soundManager.startTicking(player, true, Float.POSITIVE_INFINITY);
 
 		verify(plugin, never()).getServer();
+	}
+
+	private PluginConfig configWith(String rpManager, boolean enabled, float volume, long interval) {
+		return new PluginConfig(
+			PluginConfig.LocaleMode.AUTO,
+			"en",
+			Set.of(Material.DIAMOND_BLOCK),
+			Set.of(Material.EMERALD_BLOCK),
+			1,
+			true,
+			true,
+			2,
+			32,
+			rpManager,
+			enabled,
+			volume,
+			interval,
+			true,
+			PluginConfig.TimeFormat.FULL,
+			PluginConfig.ActionBarColor.GREEN
+		);
 	}
 
 	private Player mockPlayer(UUID id) {

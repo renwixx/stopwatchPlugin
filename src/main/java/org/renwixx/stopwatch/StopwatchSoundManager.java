@@ -6,7 +6,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,14 +39,7 @@ public class StopwatchSoundManager {
 	}
 
 	public void setRpManager(String rpManager) {
-		String namespace = rpManager == null ? "" : rpManager.trim().toLowerCase(Locale.ROOT);
-		while (namespace.endsWith(":"))
-			namespace = namespace.substring(0, namespace.length() - 1);
-
-		if (namespace.isEmpty())
-			namespace = "minecraft";
-
-		this.tickSound = namespace + ":stopwatch";
+		this.tickSound = StopwatchItem.resolveModelKey(rpManager, null).toString();
 	}
 
 	public void startTicking(Player player) {
@@ -56,7 +48,7 @@ public class StopwatchSoundManager {
 
 	public void startTicking(Player player, boolean enabled, float volume) {
 		stopTicking(player);
-		if (!enabled || volume <= 0f || !player.isOnline())
+		if (!enabled || !Float.isFinite(volume) || volume <= 0f || !player.isOnline())
 			return;
 
 		BukkitTask[] taskRef = new BukkitTask[1];
@@ -64,10 +56,9 @@ public class StopwatchSoundManager {
 			if (player.isOnline()) {
 				player.playSound(player.getLocation(), tickSound, SOUND_CATEGORY, volume, PITCH);
 			} else {
-				BukkitTask removed = activeTasks.remove(player.getUniqueId());
-				BukkitTask toCancel = removed != null ? removed : taskRef[0];
-				if (toCancel != null)
-					toCancel.cancel();
+				activeTasks.remove(player.getUniqueId(), taskRef[0]);
+				if (taskRef[0] != null)
+					taskRef[0].cancel();
 			}
 		}, 0L, intervalTicks);
 

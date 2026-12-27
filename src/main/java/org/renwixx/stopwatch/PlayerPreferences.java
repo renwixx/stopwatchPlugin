@@ -46,7 +46,7 @@ public class PlayerPreferences {
 
 	public float getTickSoundVolume(Player player, PluginConfig config) {
 		Float stored = player.getPersistentDataContainer().get(soundVolumeKey, PersistentDataType.FLOAT);
-		if (stored == null)
+		if (stored == null || !Float.isFinite(stored))
 			return config.defaultTickSoundVolume();
 
 		return Math.max(0.0f, Math.min(1.0f, stored));

@@ -15,11 +15,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -85,26 +89,37 @@ class LocaleManagerTest {
 	@Test
 	void resolveLocale_nonPlayerCommandSender_usesDefaultLocale() throws IOException {
 		// Given
-		writeLangFile("en", "command:\n  reload: \"Reloaded\"\n");
-		writeLangFile("ru", "command:\n  reload: \"Перезагружено\"\n");
-		writeLangFile("uk", "command:\n  reload: \"Перезавантажено\"\n");
+		writeBuiltInLangs("command:\n  reload: \"ok\"\n");
 		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
 		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "uk"));
 		CommandSender console = mock(CommandSender.class);
 
 		// When
-		String actual = localeManager.getString(console, "command.reload");
+		String actual = localeManager.resolveLocale(console);
 
 		// Then
-		assertThat(actual).isEqualTo("Перезавантажено");
+		assertThat(actual).isEqualTo("uk");
+	}
+
+	@Test
+	void resolveLocale_playerWithNullClientLocale_fallsBackToDefaultLocale() throws IOException {
+		// Given
+		writeBuiltInLangs("command:\n  reload: \"ok\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "ru"));
+		Player player = mockPlayerWithLocale(null);
+
+		// When
+		String actual = localeManager.resolveLocale(player);
+
+		// Then
+		assertThat(actual).isEqualTo("ru");
 	}
 
 	@Test
 	void reload_customLocaleFileOnDisk_autoDiscoversAndMatchesFullRegionalTag() throws IOException {
 		// Given
-		writeLangFile("en", "command:\n  reload: \"Reloaded\"\n");
-		writeLangFile("ru", "command:\n  reload: \"Перезагружено\"\n");
-		writeLangFile("uk", "command:\n  reload: \"Перезавантажено\"\n");
+		writeBuiltInLangs("command:\n  reload: \"BuiltIn\"\n");
 		writeLangFile("pt_br", "command:\n  reload: \"Recarregado!\"\n");
 		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
 		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
@@ -115,6 +130,65 @@ class LocaleManagerTest {
 
 		// Then
 		assertThat(actual).isEqualTo("Recarregado!");
+	}
+
+	@Test
+	void reload_mixedCaseCustomLocaleAndInvalidEntries_loadsFileAndIgnoresDirectoriesAndEmptyNames() throws IOException {
+		// Given
+		writeBuiltInLangs("command:\n  reload: \"BuiltIn\"\n");
+		Path langDir = tempDir.resolve("lang");
+		Files.writeString(langDir.resolve("pt_BR.yml"), "command:\n  reload: \"Recarregado!\"\n", StandardCharsets.UTF_8);
+		Files.writeString(langDir.resolve(".yml"), "command:\n  reload: \"Ignored\"\n", StandardCharsets.UTF_8);
+		Files.createDirectories(langDir.resolve("folder.yml"));
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		Player brPlayer = mockPlayerWithLocale(new Locale("pt", "BR"));
+
+		// When
+		String actual = localeManager.getString(brPlayer, "command.reload");
+
+		// Then
+		assertThat(actual).isEqualTo("Recarregado!");
+	}
+
+	@Test
+	void getString_customLocaleMissingKeyWithNonEnglishDefaultAndJarEnglishResource_fallsBackToDefaultLocaleNotJarEnglish() throws IOException {
+		// Given
+		writeLangFile("en", "menu:\n  title: \"English Disk\"\n");
+		writeLangFile("ru", "menu:\n  title: \"Русский заголовок\"\n");
+		writeLangFile("uk", "menu:\n  title: \"Український\"\n");
+		writeLangFile("de", "command:\n  reload: \"Neu geladen\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		when(plugin.getResource("lang/en.yml"))
+			.thenAnswer(inv -> streamOf("menu:\n  title: \"English JAR\"\n"));
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "ru"));
+		Player dePlayer = mockPlayerWithLocale(Locale.GERMANY);
+
+		// When
+		String actual = localeManager.getString(dePlayer, "menu.title");
+
+		// Then
+		assertThat(actual).isEqualTo("Русский заголовок");
+	}
+
+	@Test
+	void reload_afterRemovingCustomLocale_clearsStaleLocales() throws IOException {
+		// Given
+		writeBuiltInLangs("command:\n  reload: \"Default\"\n");
+		Path customFile = tempDir.resolve("lang").resolve("de.yml");
+		writeLangFile("de", "command:\n  reload: \"Neu geladen\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		Player dePlayer = mockPlayerWithLocale(Locale.GERMANY);
+		assertThat(localeManager.getString(dePlayer, "command.reload")).isEqualTo("Neu geladen");
+
+		// When
+		Files.delete(customFile);
+		localeManager.reload(configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		String actual = localeManager.getString(dePlayer, "command.reload");
+
+		// Then
+		assertThat(actual).isEqualTo("Default");
 	}
 
 	@Test
@@ -153,13 +227,62 @@ class LocaleManagerTest {
 	}
 
 	@Test
-	void getString_keyMissingInPlayerLocale_fallsBackToEnglishDefault() throws IOException {
+	void reload_ioExceptionWhileReadingDefaultResource_logsWarningAndContinues() throws IOException {
+		// Given
+		writeBuiltInLangs("command:\n  reload: \"DiskValue\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		when(plugin.getLogger()).thenReturn(logger);
+		InputStream failingStream = new InputStream() {
+			private int closeCalls;
+
+			@Override
+			public int read() {
+				return -1;
+			}
+
+			@Override
+			public void close() throws IOException {
+				closeCalls++;
+				if (closeCalls >= 2)
+					throw new IOException("broken stream");
+			}
+		};
+		when(plugin.getResource("lang/en.yml")).thenReturn(failingStream);
+
+		// When
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
+		String actual = localeManager.getString("command.reload");
+
+		// Then
+		verify(logger).warning(contains("Failed to load default locale resource"));
+		assertThat(actual).isEqualTo("DiskValue");
+	}
+
+	@Test
+	void getString_keyMissingInPlayerLocale_fallsBackToConfiguredDefaultLocaleFirst() throws IOException {
+		// Given
+		writeLangFile("en", "command:\n  usage: \"English usage\"\n");
+		writeLangFile("ru", "command:\n  reload: \"ok\"\n");
+		writeLangFile("uk", "command:\n  usage: \"Ukrainian usage\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "uk"));
+		Player ruPlayer = mockPlayerWithLocale(new Locale("ru", "RU"));
+
+		// When
+		String actual = localeManager.getString(ruPlayer, "command.usage");
+
+		// Then
+		assertThat(actual).isEqualTo("Ukrainian usage");
+	}
+
+	@Test
+	void getString_keyMissingInPlayerAndDefaultLocale_fallsBackToEnglish() throws IOException {
 		// Given
 		writeLangFile("en", "command:\n  usage: \"&cUsage: /stopwatch reload\"\n");
 		writeLangFile("ru", "command:\n  reload: \"ok\"\n");
 		writeLangFile("uk", "command:\n  reload: \"ok\"\n");
 		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
-		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "uk"));
 		Player ruPlayer = mockPlayerWithLocale(new Locale("ru", "RU"));
 
 		// When
@@ -172,9 +295,7 @@ class LocaleManagerTest {
 	@Test
 	void getString_missingKeyEverywhere_returnsRedMissingTranslationMessage() throws IOException {
 		// Given
-		writeLangFile("en", "command:\n  reload: \"ok\"\n");
-		writeLangFile("ru", "command:\n  reload: \"ok\"\n");
-		writeLangFile("uk", "command:\n  reload: \"ok\"\n");
+		writeBuiltInLangs("command:\n  reload: \"ok\"\n");
 		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
 		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
 
@@ -183,6 +304,54 @@ class LocaleManagerTest {
 
 		// Then
 		assertThat(actual).isEqualTo("§cMissing translation for key: stopwatch.unknown");
+	}
+
+	@Test
+	void getString_colorCodeEdgeCases_translatesValidAndKeepsInvalidAmpersands() throws IOException {
+		// Given
+		writeBuiltInLangs("msg: \"&A&LHello &zWorld &X&F&0 trailing &\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
+
+		// When
+		String actual = localeManager.getString("msg");
+
+		// Then
+		assertThat(actual).isEqualTo("§a§lHello &zWorld §x§f§0 trailing &");
+	}
+
+	@Test
+	void getComponent_forReceiverWithoutPlaceholders_returnsLocalizedComponent() throws IOException {
+		// Given
+		writeLangFile("en", "command:\n  reload: \"&2Reloaded\"\n");
+		writeLangFile("ru", "command:\n  reload: \"&2Перезагружено\"\n");
+		writeLangFile("uk", "command:\n  reload: \"&2Перезавантажено\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		Player ruPlayer = mockPlayerWithLocale(new Locale("ru", "RU"));
+
+		// When
+		Component actual = localeManager.getComponent(ruPlayer, "command.reload");
+
+		// Then
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actual)).isEqualTo("§2Перезагружено");
+	}
+
+	@Test
+	void getComponent_forReceiverWithPlaceholders_replacesPlaceholdersInReceiverLocale() throws IOException {
+		// Given
+		writeLangFile("en", "stopwatch:\n  start: \"%player_name%&2 started\"\n");
+		writeLangFile("ru", "stopwatch:\n  start: \"%player_name%&2 запустил\"\n");
+		writeLangFile("uk", "stopwatch:\n  start: \"%player_name%&2 запустив\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.AUTO, "en"));
+		Player ukPlayer = mockPlayerWithLocale(new Locale("uk", "UA"));
+
+		// When
+		Component actual = localeManager.getComponent(ukPlayer, "stopwatch.start", Map.of("%player_name%", Component.text("Steve")));
+
+		// Then
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actual)).isEqualTo("Steve§2 запустив");
 	}
 
 	@Test
@@ -205,12 +374,33 @@ class LocaleManagerTest {
 		assertThat(LegacyComponentSerializer.legacySection().serialize(actual)).contains("Старт");
 	}
 
+	@Test
+	void getComponent_nullEmptyOrNullEntryPlaceholders_ignoresNullsAndReturnsBase() throws IOException {
+		// Given
+		writeBuiltInLangs("msg: \"&2Hello %name%\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
+		Map<String, Component> withNulls = new HashMap<>();
+		withNulls.put(null, Component.text("ignored"));
+		withNulls.put("%name%", null);
+
+		// When
+		Component actualNullMap = localeManager.getComponent("msg", null);
+		Component actualEmptyMap = localeManager.getComponent("msg", Collections.emptyMap());
+		Component actualNullEntries = localeManager.getComponent("msg", withNulls);
+
+		// Then
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actualNullMap)).isEqualTo("§2Hello %name%");
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actualEmptyMap)).isEqualTo("§2Hello %name%");
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actualNullEntries)).isEqualTo("§2Hello %name%");
+	}
+
 	private PluginConfig configWith(PluginConfig.LocaleMode mode, String defaultLocale) {
 		return new PluginConfig(
 			mode,
 			defaultLocale,
-			java.util.Set.of(Material.DIAMOND_BLOCK),
-			java.util.Set.of(Material.EMERALD_BLOCK),
+			Set.of(Material.DIAMOND_BLOCK),
+			Set.of(Material.EMERALD_BLOCK),
 			1,
 			true,
 			true,
@@ -231,6 +421,12 @@ class LocaleManagerTest {
 		when(player.locale()).thenReturn(locale);
 
 		return player;
+	}
+
+	private void writeBuiltInLangs(String content) throws IOException {
+		writeLangFile("en", content);
+		writeLangFile("ru", content);
+		writeLangFile("uk", content);
 	}
 
 	private void writeLangFile(String locale, String content) throws IOException {
