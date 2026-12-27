@@ -96,9 +96,12 @@ public class StopwatchCommand implements CommandExecutor, TabCompleter {
 		}
 
 		if (args.length == 2 && args[0].equalsIgnoreCase("give") && sender.hasPermission(ADMIN_PERMISSION)) {
+			Player viewer = sender instanceof Player player ? player : null;
 			List<String> names = new ArrayList<>();
-			for (Player online : Bukkit.getOnlinePlayers())
-				names.add(online.getName());
+			for (Player online : Bukkit.getOnlinePlayers()) {
+				if (viewer == null || viewer.canSee(online))
+					names.add(online.getName());
+			}
 
 			return StringUtil.copyPartialMatches(args[1], names, new ArrayList<>());
 		}

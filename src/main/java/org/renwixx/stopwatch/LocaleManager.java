@@ -15,10 +15,13 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 public class LocaleManager {
 
@@ -167,19 +170,27 @@ public class LocaleManager {
 		if (placeholders == null || placeholders.isEmpty())
 			return base;
 
-		Component result = base;
+		Map<String, Component> valid = new HashMap<>();
 		for (Map.Entry<String, Component> entry : placeholders.entrySet()) {
-			if (entry.getKey() == null || entry.getValue() == null)
-				continue;
-
-			TextReplacementConfig replacement = TextReplacementConfig.builder()
-				.matchLiteral(entry.getKey())
-				.replacement(entry.getValue())
-				.build();
-			result = result.replaceText(replacement);
+			String key = entry.getKey();
+			if (key != null && !key.isEmpty() && entry.getValue() != null)
+				valid.put(key, entry.getValue());
 		}
+		if (valid.isEmpty())
+			return base;
 
-		return result;
+		// Single-pass replacement prevents substituted player names from triggering other placeholders.
+		String pattern = valid.keySet().stream()
+			.sorted(Comparator.comparingInt(String::length).reversed())
+			.map(Pattern::quote)
+			.collect(Collectors.joining("|"));
+
+		TextReplacementConfig replacement = TextReplacementConfig.builder()
+			.match(Pattern.compile(pattern))
+			.replacement((match, builder) -> valid.get(match.group()))
+			.build();
+
+		return base.replaceText(replacement);
 	}
 
 	private static String translateColorCodes(String text) {

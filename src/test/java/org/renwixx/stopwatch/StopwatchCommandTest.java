@@ -390,6 +390,25 @@ class StopwatchCommandTest {
 	}
 
 	@Test
+	void onTabComplete_giveSecondArgAsPlayerAdmin_omitsVanishedPlayers() {
+		Player visible = mock(Player.class);
+		Player vanished = mock(Player.class);
+		when(visible.getName()).thenReturn("Steve");
+		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(true);
+		when(playerSender.canSee(visible)).thenReturn(true);
+		when(playerSender.canSee(vanished)).thenReturn(false);
+
+		Collection<? extends Player> online = List.of(visible, vanished);
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(inv -> online);
+
+			List<String> actual = stopwatchCommand.onTabComplete(playerSender, command, "stopwatch", new String[] { "give", "" });
+
+			assertThat(actual).containsExactly("Steve");
+		}
+	}
+
+	@Test
 	void onTabComplete_giveSecondArgWithoutAdminOrOtherArgs_returnsEmptyList() {
 		when(playerSender.hasPermission("stopwatch.admin")).thenReturn(false);
 

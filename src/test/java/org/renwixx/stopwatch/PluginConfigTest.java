@@ -11,6 +11,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -208,7 +209,7 @@ class PluginConfigTest {
 	}
 
 	@Test
-	void load_completeOverlapBetweenStartAndFinish_fallsBackToDefaults() {
+	void load_completeOverlapBetweenStartAndFinish_fallsBackToDefaultsWithClearWarning() {
 		YamlConfiguration yaml = new YamlConfiguration();
 		yaml.set("blocks.start", "GOLD_BLOCK");
 		yaml.set("blocks.finish", "GOLD_BLOCK");
@@ -217,7 +218,7 @@ class PluginConfigTest {
 
 		assertThat(actual.startBlocks()).containsExactly(Material.DIAMOND_BLOCK);
 		assertThat(actual.finishBlocks()).containsExactly(Material.EMERALD_BLOCK);
-		verify(logger).warning(contains("overlap"));
+		verify(logger).warning(contains("Falling back to default blocks"));
 	}
 
 	@Test
@@ -318,6 +319,20 @@ class PluginConfigTest {
 		assertThat(PluginConfig.TimeFormat.SECONDS.format(1_669)).isEqualTo("83.450s");
 		assertThat(PluginConfig.TimeFormat.TICKS.format(0)).isEqualTo("0t");
 		assertThat(PluginConfig.TimeFormat.TICKS.format(1_669)).isEqualTo("1669t");
+	}
+
+	@Test
+	void timeFormat_nonAsciiDigitJvmLocale_stillFormatsAsciiDigits() {
+		Locale previous = Locale.getDefault();
+		Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"));
+		try {
+			assertThat(PluginConfig.TimeFormat.FULL.format(1_669)).isEqualTo("00:01:23.450");
+			assertThat(PluginConfig.TimeFormat.COMPACT.format(1_669)).isEqualTo("01:23.450");
+			assertThat(PluginConfig.TimeFormat.COMPACT.format(74_469)).isEqualTo("01:02:03.450");
+			assertThat(PluginConfig.TimeFormat.SECONDS.format(1_669)).isEqualTo("83.450s");
+		} finally {
+			Locale.setDefault(previous);
+		}
 	}
 
 	@Test

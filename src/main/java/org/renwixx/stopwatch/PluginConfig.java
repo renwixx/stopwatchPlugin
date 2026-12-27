@@ -50,10 +50,10 @@ public record PluginConfig(
 			long millis = totalMillis % 1_000;
 
 			return switch (this) {
-				case FULL -> String.format("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis);
+				case FULL -> String.format(Locale.ROOT, "%02d:%02d:%02d.%03d", hours, minutes, seconds, millis);
 				case COMPACT -> hours > 0
-					? String.format("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
-					: String.format("%02d:%02d.%03d", minutes, seconds, millis);
+					? String.format(Locale.ROOT, "%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
+					: String.format(Locale.ROOT, "%02d:%02d.%03d", minutes, seconds, millis);
 				case SECONDS -> String.format(Locale.ROOT, "%.3fs", totalMillis / 1000.0);
 				case TICKS -> safeTicks + "t";
 			};
@@ -169,11 +169,13 @@ public record PluginConfig(
 		Set<Material> overlap = new LinkedHashSet<>(startBlocks);
 		overlap.retainAll(finishBlocks);
 		if (!overlap.isEmpty()) {
-			warn(logger, "blocks.start and blocks.finish overlap on " + overlap + ". Removing overlaps from finish blocks.");
 			finishBlocks.removeAll(overlap);
 			if (finishBlocks.isEmpty()) {
+				warn(logger, "blocks.start and blocks.finish overlap completely on " + overlap + ". Falling back to default blocks.");
 				startBlocks = new LinkedHashSet<>(List.of(DEFAULT_START_BLOCK));
 				finishBlocks = new LinkedHashSet<>(List.of(DEFAULT_FINISH_BLOCK));
+			} else {
+				warn(logger, "blocks.start and blocks.finish overlap on " + overlap + ". Removing overlaps from finish blocks.");
 			}
 		}
 

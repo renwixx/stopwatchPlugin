@@ -513,24 +513,44 @@ class LocaleManagerTest {
 	}
 
 	@Test
-	void getComponent_nullEmptyOrNullEntryPlaceholders_ignoresNullsAndReturnsBase() throws IOException {
+	void getComponent_nullEmptyOrBlankKeyPlaceholders_ignoresInvalidEntriesAndReturnsBase() throws IOException {
 		// Given
 		writeBuiltInLangs("msg: \"&2Hello %name%\"\n");
 		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
 		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
-		Map<String, Component> withNulls = new HashMap<>();
-		withNulls.put(null, Component.text("ignored"));
-		withNulls.put("%name%", null);
+		Map<String, Component> withInvalidEntries = new HashMap<>();
+		withInvalidEntries.put(null, Component.text("ignored"));
+		withInvalidEntries.put("", Component.text("empty-key-ignored"));
+		withInvalidEntries.put("%name%", null);
 
 		// When
 		Component actualNullMap = localeManager.getComponent("msg", null);
 		Component actualEmptyMap = localeManager.getComponent("msg", Collections.emptyMap());
-		Component actualNullEntries = localeManager.getComponent("msg", withNulls);
+		Component actualInvalidEntries = localeManager.getComponent("msg", withInvalidEntries);
 
 		// Then
 		assertThat(LegacyComponentSerializer.legacySection().serialize(actualNullMap)).isEqualTo("§2Hello %name%");
 		assertThat(LegacyComponentSerializer.legacySection().serialize(actualEmptyMap)).isEqualTo("§2Hello %name%");
-		assertThat(LegacyComponentSerializer.legacySection().serialize(actualNullEntries)).isEqualTo("§2Hello %name%");
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actualInvalidEntries)).isEqualTo("§2Hello %name%");
+	}
+
+	@Test
+	void getComponent_placeholderValueContainsAnotherPlaceholder_doesNotDoubleSubstitute() throws IOException {
+		// Given
+		writeBuiltInLangs("stop: \"%player_name% stopped at %time%\"\n");
+		when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+		LocaleManager localeManager = new LocaleManager(plugin, configWith(PluginConfig.LocaleMode.FIXED, "en"));
+		Map<String, Component> placeholders = Map.of(
+			"%player_name%", Component.text("%time%"),
+			"%time%", Component.text("00:01:00.000")
+		);
+
+		// When
+		Component actual = localeManager.getComponent("stop", placeholders);
+
+		// Then
+		assertThat(LegacyComponentSerializer.legacySection().serialize(actual))
+			.isEqualTo("%time% stopped at 00:01:00.000");
 	}
 
 	private PluginConfig configWith(PluginConfig.LocaleMode mode, String defaultLocale) {
