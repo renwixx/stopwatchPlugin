@@ -9,6 +9,7 @@ import org.bukkit.SoundCategory;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
@@ -52,10 +53,11 @@ public class StopwatchMenu implements Listener {
 	private final LocaleManager localeManager;
 	private final PlayerPreferences preferences;
 	private final Consumer<Player> onSoundChanged;
+	private final Consumer<Player> onActionBarChanged;
 	private PluginConfig config;
 
 	public StopwatchMenu(LocaleManager localeManager, PlayerPreferences preferences, PluginConfig config) {
-		this(localeManager, preferences, config, player -> {});
+		this(localeManager, preferences, config, player -> {}, player -> {});
 	}
 
 	public StopwatchMenu(
@@ -64,10 +66,21 @@ public class StopwatchMenu implements Listener {
 		PluginConfig config,
 		Consumer<Player> onSoundChanged
 	) {
+		this(localeManager, preferences, config, onSoundChanged, player -> {});
+	}
+
+	public StopwatchMenu(
+		LocaleManager localeManager,
+		PlayerPreferences preferences,
+		PluginConfig config,
+		Consumer<Player> onSoundChanged,
+		Consumer<Player> onActionBarChanged
+	) {
 		this.localeManager = localeManager;
 		this.preferences = preferences;
 		this.config = config;
 		this.onSoundChanged = onSoundChanged != null ? onSoundChanged : player -> {};
+		this.onActionBarChanged = onActionBarChanged != null ? onActionBarChanged : player -> {};
 	}
 
 	public void updateConfig(PluginConfig config) {
@@ -86,15 +99,15 @@ public class StopwatchMenu implements Listener {
 	public void closeAll() {
 		for (Player player : Bukkit.getOnlinePlayers()) {
 			InventoryView view = player.getOpenInventory();
-			if (view != null && view.getTopInventory().getHolder() instanceof MenuHolder)
+			if (view != null && view.getTopInventory().getHolder(false) instanceof MenuHolder)
 				player.closeInventory();
 		}
 	}
 
-	@EventHandler
+	@EventHandler(ignoreCancelled = true)
 	public void onInventoryClick(InventoryClickEvent event) {
 		Inventory top = event.getView().getTopInventory();
-		if (!(top.getHolder() instanceof MenuHolder))
+		if (!(top.getHolder(false) instanceof MenuHolder))
 			return;
 
 		event.setCancelled(true);
@@ -103,15 +116,21 @@ public class StopwatchMenu implements Listener {
 		if (!(event.getWhoClicked() instanceof Player player))
 			return;
 
-		if (handleMenuClick(player, event.getRawSlot(), event.isRightClick())) {
+		ClickType click = event.getClick();
+		boolean leftClick = click == ClickType.LEFT || click == ClickType.SHIFT_LEFT;
+		boolean rightClick = click == ClickType.RIGHT || click == ClickType.SHIFT_RIGHT;
+		if (!leftClick && !rightClick)
+			return;
+
+		if (handleMenuClick(player, event.getRawSlot(), rightClick)) {
 			player.playSound(player.getLocation(), CLICK_SOUND, SoundCategory.MASTER, 0.5f, 1.0f);
 			populate(top, player);
 		}
 	}
 
-	@EventHandler
+	@EventHandler(ignoreCancelled = true)
 	public void onInventoryDrag(InventoryDragEvent event) {
-		if (event.getView().getTopInventory().getHolder() instanceof MenuHolder)
+		if (event.getView().getTopInventory().getHolder(false) instanceof MenuHolder)
 			event.setCancelled(true);
 	}
 
@@ -127,14 +146,17 @@ public class StopwatchMenu implements Listener {
 			}
 			case SLOT_ACTIONBAR -> {
 				preferences.toggleActionBar(player, config);
+				onActionBarChanged.accept(player);
 				yield true;
 			}
 			case SLOT_FORMAT -> {
 				preferences.cycleActionBarFormat(player, config);
+				onActionBarChanged.accept(player);
 				yield true;
 			}
 			case SLOT_COLOR -> {
 				preferences.cycleActionBarColor(player, config);
+				onActionBarChanged.accept(player);
 				yield true;
 			}
 			default -> false;

@@ -11,6 +11,8 @@ import org.bukkit.Material;
 import org.bukkit.SoundCategory;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
@@ -65,13 +67,16 @@ class StopwatchMenuTest {
 	@Mock
 	private Consumer<Player> onSoundChanged;
 
+	@Mock
+	private Consumer<Player> onActionBarChanged;
+
 	private PluginConfig config;
 	private StopwatchMenu menu;
 
 	@BeforeEach
 	void setUp() {
 		config = PluginConfig.defaults();
-		menu = new StopwatchMenu(localeManager, preferences, config, onSoundChanged);
+		menu = new StopwatchMenu(localeManager, preferences, config, onSoundChanged, onActionBarChanged);
 	}
 
 	@Test
@@ -82,14 +87,14 @@ class StopwatchMenuTest {
 		Inventory menuTop = mock(Inventory.class);
 		when(viewer.getOpenInventory()).thenReturn(menuView);
 		when(menuView.getTopInventory()).thenReturn(menuTop);
-		when(menuTop.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(menuTop.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 
 		Player chestViewer = mock(Player.class);
 		InventoryView chestView = mock(InventoryView.class);
 		Inventory chestTop = mock(Inventory.class);
 		when(chestViewer.getOpenInventory()).thenReturn(chestView);
 		when(chestView.getTopInventory()).thenReturn(chestTop);
-		when(chestTop.getHolder()).thenReturn(null);
+		when(chestTop.getHolder(false)).thenReturn(null);
 
 		Player nullViewPlayer = mock(Player.class);
 		when(nullViewPlayer.getOpenInventory()).thenReturn(null);
@@ -390,27 +395,30 @@ class StopwatchMenuTest {
 	}
 
 	@Test
-	void handleMenuClick_actionBarSlot_togglesActionBar() {
+	void handleMenuClick_actionBarSlot_togglesActionBarAndNotifiesCallback() {
 		boolean handled = menu.handleMenuClick(player, StopwatchMenu.SLOT_ACTIONBAR, false);
 
 		assertThat(handled).isTrue();
 		verify(preferences).toggleActionBar(player, config);
+		verify(onActionBarChanged).accept(player);
 	}
 
 	@Test
-	void handleMenuClick_formatSlot_cyclesFormat() {
+	void handleMenuClick_formatSlot_cyclesFormatAndNotifiesCallback() {
 		boolean handled = menu.handleMenuClick(player, StopwatchMenu.SLOT_FORMAT, false);
 
 		assertThat(handled).isTrue();
 		verify(preferences).cycleActionBarFormat(player, config);
+		verify(onActionBarChanged).accept(player);
 	}
 
 	@Test
-	void handleMenuClick_colorSlot_cyclesColor() {
+	void handleMenuClick_colorSlot_cyclesColorAndNotifiesCallback() {
 		boolean handled = menu.handleMenuClick(player, StopwatchMenu.SLOT_COLOR, false);
 
 		assertThat(handled).isTrue();
 		verify(preferences).cycleActionBarColor(player, config);
+		verify(onActionBarChanged).accept(player);
 	}
 
 	@Test
@@ -428,7 +436,7 @@ class StopwatchMenuTest {
 		InventoryClickEvent event = mock(InventoryClickEvent.class);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 		when(event.getClickedInventory()).thenReturn(bottom);
 
 		menu.onInventoryClick(event);
@@ -444,7 +452,7 @@ class StopwatchMenuTest {
 		InventoryClickEvent event = mock(InventoryClickEvent.class);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 		when(event.getClickedInventory()).thenReturn(top);
 		when(event.getWhoClicked()).thenReturn(mock(HumanEntity.class));
 
@@ -461,11 +469,11 @@ class StopwatchMenuTest {
 		InventoryClickEvent event = mock(InventoryClickEvent.class);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 		when(event.getClickedInventory()).thenReturn(top);
 		when(event.getWhoClicked()).thenReturn(player);
 		when(event.getRawSlot()).thenReturn(0);
-		when(event.isRightClick()).thenReturn(false);
+		when(event.getClick()).thenReturn(ClickType.LEFT);
 
 		menu.onInventoryClick(event);
 
@@ -481,7 +489,7 @@ class StopwatchMenuTest {
 		InventoryClickEvent event = mock(InventoryClickEvent.class);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(null);
+		when(top.getHolder(false)).thenReturn(null);
 
 		menu.onInventoryClick(event);
 
@@ -496,11 +504,11 @@ class StopwatchMenuTest {
 		Location loc = new Location(null, 0, 64, 0);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 		when(event.getClickedInventory()).thenReturn(top);
 		when(event.getWhoClicked()).thenReturn(player);
 		when(event.getRawSlot()).thenReturn(StopwatchMenu.SLOT_ACTIONBAR);
-		when(event.isRightClick()).thenReturn(false);
+		when(event.getClick()).thenReturn(ClickType.LEFT);
 		when(player.getLocation()).thenReturn(loc);
 		when(top.getSize()).thenReturn(StopwatchMenu.MENU_SIZE);
 		stubMenuRenderDependencies(true, 0.25f, true, PluginConfig.TimeFormat.FULL, PluginConfig.ActionBarColor.GREEN);
@@ -512,6 +520,7 @@ class StopwatchMenuTest {
 
 		verify(event).setCancelled(true);
 		verify(preferences).toggleActionBar(player, config);
+		verify(onActionBarChanged).accept(player);
 		verify(player).playSound(loc, "minecraft:ui.button.click", SoundCategory.MASTER, 0.5f, 1.0f);
 		verify(top, times(2)).setItem(eq(StopwatchMenu.SLOT_ACTIONBAR), any(ItemStack.class));
 	}
@@ -523,7 +532,7 @@ class StopwatchMenuTest {
 		InventoryClickEvent event = mock(InventoryClickEvent.class);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 		when(event.getClickedInventory()).thenReturn(null);
 
 		menu.onInventoryClick(event);
@@ -540,11 +549,11 @@ class StopwatchMenuTest {
 		Location loc = new Location(null, 0, 64, 0);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 		when(event.getClickedInventory()).thenReturn(top);
 		when(event.getWhoClicked()).thenReturn(player);
 		when(event.getRawSlot()).thenReturn(StopwatchMenu.SLOT_SOUND);
-		when(event.isRightClick()).thenReturn(true);
+		when(event.getClick()).thenReturn(ClickType.RIGHT);
 		when(player.getLocation()).thenReturn(loc);
 		when(top.getSize()).thenReturn(StopwatchMenu.MENU_SIZE);
 		stubMenuRenderDependencies(true, 0.50f, true, PluginConfig.TimeFormat.FULL, PluginConfig.ActionBarColor.GREEN);
@@ -562,13 +571,57 @@ class StopwatchMenuTest {
 	}
 
 	@Test
+	void onInventoryClick_nonClickHotkeysAndDoubleClick_cancelsWithoutTriggeringButtons() {
+		List<ClickType> ignoredTypes = List.of(
+			ClickType.DOUBLE_CLICK,
+			ClickType.DROP,
+			ClickType.CONTROL_DROP,
+			ClickType.SWAP_OFFHAND,
+			ClickType.NUMBER_KEY,
+			ClickType.MIDDLE
+		);
+		for (ClickType clickType : ignoredTypes) {
+			Inventory top = mock(Inventory.class);
+			InventoryView view = mock(InventoryView.class);
+			InventoryClickEvent event = mock(InventoryClickEvent.class);
+			when(event.getView()).thenReturn(view);
+			when(view.getTopInventory()).thenReturn(top);
+			when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
+			when(event.getClickedInventory()).thenReturn(top);
+			when(event.getWhoClicked()).thenReturn(player);
+			when(event.getClick()).thenReturn(clickType);
+
+			menu.onInventoryClick(event);
+
+			verify(event).setCancelled(true);
+		}
+
+		verify(preferences, never()).toggleActionBar(any(), any());
+		verify(preferences, never()).toggleTickSound(any(), any());
+		verify(onActionBarChanged, never()).accept(any());
+	}
+
+	@Test
+	void eventHandlers_ignoreCancelledIsEnabled() throws NoSuchMethodException {
+		EventHandler clickHandler = StopwatchMenu.class
+			.getMethod("onInventoryClick", InventoryClickEvent.class)
+			.getAnnotation(EventHandler.class);
+		EventHandler dragHandler = StopwatchMenu.class
+			.getMethod("onInventoryDrag", InventoryDragEvent.class)
+			.getAnnotation(EventHandler.class);
+
+		assertThat(clickHandler.ignoreCancelled()).isTrue();
+		assertThat(dragHandler.ignoreCancelled()).isTrue();
+	}
+
+	@Test
 	void onInventoryDrag_menuOpen_cancelsEvent() {
 		Inventory top = mock(Inventory.class);
 		InventoryView view = mock(InventoryView.class);
 		InventoryDragEvent event = mock(InventoryDragEvent.class);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(new StopwatchMenu.MenuHolder());
+		when(top.getHolder(false)).thenReturn(new StopwatchMenu.MenuHolder());
 
 		menu.onInventoryDrag(event);
 
@@ -582,7 +635,7 @@ class StopwatchMenuTest {
 		InventoryDragEvent event = mock(InventoryDragEvent.class);
 		when(event.getView()).thenReturn(view);
 		when(view.getTopInventory()).thenReturn(top);
-		when(top.getHolder()).thenReturn(null);
+		when(top.getHolder(false)).thenReturn(null);
 
 		menu.onInventoryDrag(event);
 
