@@ -1,7 +1,12 @@
 command:
   reload: "&2Плагін Stopwatch було перезавантажено!"
   no-permission: "&cУ вас немає потрібних привілеїв."
-  usage: "&cВикористання: /stopwatch reload"
+  usage: "&cВикористання: /stopwatch [menu|info|give|reload]"
+  player-only: "&cЦя команда доступна лише гравцям."
+  player-not-found: "&cГравця &f%player_name% &cне знайдено."
+  give-self: "&2Ви отримали секундомір."
+  give-other: "&2Секундомір видано гравцю &f%player_name%&2."
+  received: "&2Ви отримали секундомір."
 lore:
   name: "&bСекундомір"
   text-1: "&2Коли під ногами через %depth% бл.:"
@@ -13,3 +18,33 @@ stopwatch:
   start: "%player_name%&2 запустив секундомір."
   stop: "%player_name%&2 зупинив секундомір на &a%time%&2 (&6%ticks%&2 тіків)"
   broke: "&4%player_name%&c зламав секундомір!"
+menu:
+  title: "&8Секундомір"
+  enabled: "&aУвімкнено"
+  disabled: "&cВимкнено"
+  info:
+    start-title: "&bБлоки старту"
+    finish-title: "&aБлоки фінішу"
+    depth: "&7Глибина перевірки: &fчерез %depth% бл. під ногами"
+    depth-direct: "&7Глибина перевірки: &fпрямо під ногами"
+    break-destroy: "&7При зміні/дропі: &cСекундомір ламається"
+    break-reset: "&7При зміні/дропі: &eТаймер скидається"
+  sound:
+    title: "&eЗвук цокання"
+    status: "&7Статус: %status%"
+    volume: "&7Гучність: &f%volume%%"
+    hint-toggle: "&8ЛКМ: увімк/вимк"
+    hint-volume: "&8ПКМ: змінити гучність"
+  actionbar:
+    title: "&aТаймер в ActionBar"
+    status: "&7Статус: %status%"
+    hint: "&8Клік: увімк/вимк"
+  format:
+    title: "&bФормат часу"
+    current: "&7Формат: &f%format%"
+    preview: "&7Приклад: %preview%"
+    hint: "&8Клік: змінити формат"
+  color:
+    title: "&6Колір таймера"
+    current: "&7Колір: %color%"
+    hint: "&8Клік: змінити колір"

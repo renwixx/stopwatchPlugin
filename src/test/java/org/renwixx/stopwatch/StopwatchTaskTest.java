@@ -96,6 +96,7 @@ class StopwatchTaskTest {
 		ItemStack stopwatch = mock(ItemStack.class);
 		when(player.getUniqueId()).thenReturn(playerId);
 		when(player.isOnline()).thenReturn(true);
+		when(player.hasPermission("stopwatch.use")).thenReturn(true);
 		when(player.getInventory()).thenReturn(inventory);
 		when(inventory.getItemInMainHand()).thenReturn(stopwatch);
 		when(player.getLocation()).thenAnswer(inv -> new Location(world, 0.5, 65.0, 0.5));
@@ -187,6 +188,30 @@ class StopwatchTaskTest {
 		verify(stopwatchItem, never()).setActive(any(), any(Boolean.class));
 		verify(soundManager, never()).startTicking(any());
 		verify(player, never()).sendMessage(any(Component.class));
+	}
+
+	@Test
+	void run_playerWithoutUsePermissionAboveStartBlock_doesNotStartTimer() {
+		// Given
+		StopwatchTask task = createTask(2, MESSAGE_RADIUS);
+		ItemStack stopwatch = mock(ItemStack.class);
+		when(player.getUniqueId()).thenReturn(playerId);
+		when(player.getInventory()).thenReturn(inventory);
+		when(inventory.getItemInMainHand()).thenReturn(stopwatch);
+		when(stopwatchItem.isStopwatch(stopwatch)).thenReturn(true);
+		when(stopwatchItem.isActive(stopwatch)).thenReturn(false);
+		when(player.hasPermission("stopwatch.use")).thenReturn(false);
+
+		try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+			stubOnlinePlayers(bukkit, List.of(player));
+
+			// When
+			task.run();
+		}
+
+		// Then
+		verify(stopwatchItem, never()).setActive(any(), any(Boolean.class));
+		verify(soundManager, never()).startTicking(any());
 	}
 
 	@Test
@@ -505,6 +530,7 @@ class StopwatchTaskTest {
 
 	private void stubOnlinePlayerBase(ItemStack mainHand) {
 		when(player.getUniqueId()).thenReturn(playerId);
+		when(player.hasPermission("stopwatch.use")).thenReturn(true);
 		when(player.getInventory()).thenReturn(inventory);
 		when(inventory.getItemInMainHand()).thenReturn(mainHand);
 		when(player.getLocation()).thenAnswer(inv -> new Location(world, 0.5, 65.0, 0.5));

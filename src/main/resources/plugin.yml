@@ -7,9 +7,15 @@ description: Simple stopwatch plugin ported from Vahgard's DataPack.
 website: https://github.com/renwixx/
 commands:
   stopwatch:
-    description: "Reload Stopwatch config."
-    usage: "/stopwatch reload"
+    description: "Open Stopwatch menu or manage plugin."
+    usage: "/stopwatch [menu|info|give|reload]"
 permissions:
+  stopwatch.use:
+    description: "Allows using the stopwatch and opening the settings menu."
+    default: true
+  stopwatch.craft:
+    description: "Allows crafting the stopwatch."
+    default: true
   stopwatch.admin:
-    description: "Gives ability to reload plugin config."
+    description: "Allows reloading plugin config and giving stopwatches."
     default: op

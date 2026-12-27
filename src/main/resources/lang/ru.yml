@@ -1,7 +1,12 @@
 command:
   reload: "&2Плагин Stopwatch был перезагружен!"
   no-permission: "&cУ вас нет нужных привилегий."
-  usage: "&cИспользование: /stopwatch reload"
+  usage: "&cИспользование: /stopwatch [menu|info|give|reload]"
+  player-only: "&cЭта команда доступна только игрокам."
+  player-not-found: "&cИгрок &f%player_name% &cне найден."
+  give-self: "&2Вы получили секундомер."
+  give-other: "&2Секундомер выдан игроку &f%player_name%&2."
+  received: "&2Вы получили секундомер."
 lore:
   name: "&bСекундомер"
   text-1: "&2Когда под ногами через %depth% бл.:"
@@ -13,3 +18,33 @@ stopwatch:
   start: "%player_name%&2 запустил секундомер."
   stop: "%player_name%&2 остановил секундомер на &a%time%&2 (&6%ticks%&2 тиков)"
   broke: "&4%player_name%&c сломал секундомер!"
+menu:
+  title: "&8Секундомер"
+  enabled: "&aВключено"
+  disabled: "&cВыключено"
+  info:
+    start-title: "&bБлоки старта"
+    finish-title: "&aБлоки финиша"
+    depth: "&7Глубина проверки: &fчерез %depth% бл. под ногами"
+    depth-direct: "&7Глубина проверки: &fпрямо под ногами"
+    break-destroy: "&7При смене/дропе: &cСекундомер ломается"
+    break-reset: "&7При смене/дропе: &eТаймер сбрасывается"
+  sound:
+    title: "&eЗвук тиканья"
+    status: "&7Статус: %status%"
+    volume: "&7Громкость: &f%volume%%"
+    hint-toggle: "&8ЛКМ: вкл/выкл"
+    hint-volume: "&8ПКМ: изменить громкость"
+  actionbar:
+    title: "&aТаймер в ActionBar"
+    status: "&7Статус: %status%"
+    hint: "&8Клик: вкл/выкл"
+  format:
+    title: "&bФормат времени"
+    current: "&7Формат: &f%format%"
+    preview: "&7Пример: %preview%"
+    hint: "&8Клик: сменить формат"
+  color:
+    title: "&6Цвет таймера"
+    current: "&7Цвет: %color%"
+    hint: "&8Клик: сменить цвет"

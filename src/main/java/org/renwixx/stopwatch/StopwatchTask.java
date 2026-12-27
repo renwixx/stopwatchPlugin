@@ -69,6 +69,8 @@ public class StopwatchTask implements Runnable {
 				if (config.finishBlocks().contains(blockBelow.getType()))
 					handleFinish(player, mainHand);
 			} else if (stopwatchItem.isStopwatch(mainHand) && !stopwatchItem.isActive(mainHand)) {
+				if (!player.hasPermission("stopwatch.use"))
+					continue;
 				Block blockBelow = player.getLocation().subtract(0, config.blockOffsetY(), 0).getBlock();
 				if (config.startBlocks().contains(blockBelow.getType()))
 					handleStart(player, mainHand);

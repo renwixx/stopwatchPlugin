@@ -57,6 +57,7 @@ class StopwatchCraftListenerTest {
 	@Test
 	void onPlayerJoin_recipeNotDiscovered_discoversRecipeAndRefreshesInventory() {
 		// Given
+		when(player.hasPermission("stopwatch.craft")).thenReturn(true);
 		when(player.hasDiscoveredRecipe(RECIPE_KEY)).thenReturn(false);
 		when(player.getInventory()).thenReturn(playerInventory);
 		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
@@ -72,7 +73,23 @@ class StopwatchCraftListenerTest {
 	@Test
 	void onPlayerJoin_recipeAlreadyDiscovered_refreshesInventoryWithoutDiscoveringAgain() {
 		// Given
+		when(player.hasPermission("stopwatch.craft")).thenReturn(true);
 		when(player.hasDiscoveredRecipe(RECIPE_KEY)).thenReturn(true);
+		when(player.getInventory()).thenReturn(playerInventory);
+		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
+
+		// When
+		listener.onPlayerJoin(event);
+
+		// Then
+		verify(player, never()).discoverRecipe(any());
+		verify(stopwatchItem).refreshInventory(playerInventory, localeManager, config, MODEL_KEY);
+	}
+
+	@Test
+	void onPlayerJoin_withoutCraftPermission_doesNotDiscoverRecipe() {
+		// Given
+		when(player.hasPermission("stopwatch.craft")).thenReturn(false);
 		when(player.getInventory()).thenReturn(playerInventory);
 		PlayerJoinEvent event = new PlayerJoinEvent(player, Component.empty());
 
@@ -175,19 +192,44 @@ class StopwatchCraftListenerTest {
 	}
 
 	@Test
-	void onPrepareCraft_stopwatchRecipe_assignsUniqueIdAndUpdatesResult() {
+	void onPrepareCraft_stopwatchRecipeWithPermission_assignsUniqueIdAndUpdatesResult() {
 		ItemStack result = mock(ItemStack.class);
 		Recipe recipe = mock(Recipe.class);
 		CraftingInventory craftingInventory = mock(CraftingInventory.class);
+		org.bukkit.inventory.InventoryView view = mock(org.bukkit.inventory.InventoryView.class);
 		when(recipe.getResult()).thenReturn(result);
 		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+		when(view.getPlayer()).thenReturn(player);
+		when(player.hasPermission("stopwatch.craft")).thenReturn(true);
 		PrepareItemCraftEvent event = mock(PrepareItemCraftEvent.class);
 		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getView()).thenReturn(view);
 		when(event.getInventory()).thenReturn(craftingInventory);
 
 		listener.onPrepareCraft(event);
 
 		verify(stopwatchItem).assignUniqueId(result);
 		verify(craftingInventory).setResult(result);
+	}
+
+	@Test
+	void onPrepareCraft_withoutCraftPermission_clearsResultAndDoesNotAssignUniqueId() {
+		ItemStack result = mock(ItemStack.class);
+		Recipe recipe = mock(Recipe.class);
+		CraftingInventory craftingInventory = mock(CraftingInventory.class);
+		org.bukkit.inventory.InventoryView view = mock(org.bukkit.inventory.InventoryView.class);
+		when(recipe.getResult()).thenReturn(result);
+		when(stopwatchItem.isStopwatch(result)).thenReturn(true);
+		when(view.getPlayer()).thenReturn(player);
+		when(player.hasPermission("stopwatch.craft")).thenReturn(false);
+		PrepareItemCraftEvent event = mock(PrepareItemCraftEvent.class);
+		when(event.getRecipe()).thenReturn(recipe);
+		when(event.getView()).thenReturn(view);
+		when(event.getInventory()).thenReturn(craftingInventory);
+
+		listener.onPrepareCraft(event);
+
+		verify(stopwatchItem, never()).assignUniqueId(any());
+		verify(craftingInventory).setResult(null);
 	}
 }

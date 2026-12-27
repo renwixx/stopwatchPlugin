@@ -19,6 +19,8 @@ public final class StopwatchPlugin extends JavaPlugin {
 	private StopwatchCraftListener craftListener;
 	private BukkitTask scheduledTask;
 	private NamespacedKey stopwatchRecipeKey;
+	private PluginConfig currentConfig;
+	private NamespacedKey currentModelKey;
 
 	@Override
 	public void onEnable() {
@@ -34,6 +36,8 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
 		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
+		this.currentConfig = config;
+		this.currentModelKey = modelKey;
 
 		this.localeManager = new LocaleManager(this, config);
 		this.soundManager = new StopwatchSoundManager(this, config);
@@ -45,7 +49,7 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 		PluginCommand command = getCommand("stopwatch");
 		if (command != null) {
-			StopwatchCommand handler = new StopwatchCommand(localeManager, this::reloadPlugin);
+			StopwatchCommand handler = new StopwatchCommand(localeManager, this::reloadPlugin, this::giveStopwatch, p -> {});
 			command.setExecutor(handler);
 			command.setTabCompleter(handler);
 		}
@@ -74,6 +78,8 @@ public final class StopwatchPlugin extends JavaPlugin {
 		reloadConfig();
 		PluginConfig config = PluginConfig.load(getConfig(), getLogger());
 		NamespacedKey modelKey = StopwatchItem.resolveModelKey(config.rpManager(), getLogger());
+		this.currentConfig = config;
+		this.currentModelKey = modelKey;
 
 		localeManager.reload(config);
 		soundManager.updateConfig(config);
@@ -83,6 +89,13 @@ public final class StopwatchPlugin extends JavaPlugin {
 
 		for (Player player : Bukkit.getOnlinePlayers())
 			stopwatchItem.refreshInventory(player.getInventory(), localeManager, config, modelKey);
+	}
+
+	private void giveStopwatch(Player target) {
+		ItemStack item = stopwatchItem.create(localeManager, currentConfig, currentModelKey);
+		stopwatchItem.assignUniqueId(item);
+		for (ItemStack overflow : target.getInventory().addItem(item).values())
+			target.getWorld().dropItemNaturally(target.getLocation(), overflow);
 	}
 
 	private void createStopwatchRecipe(PluginConfig config, NamespacedKey modelKey) {

@@ -1,7 +1,12 @@
 command:
   reload: "&2Stopwatch plugin has been reloaded!"
   no-permission: "&cYou don't have enough permissions."
-  usage: "&cUsage: /stopwatch reload"
+  usage: "&cUsage: /stopwatch [menu|info|give|reload]"
+  player-only: "&cThis command can only be used by a player."
+  player-not-found: "&cPlayer &f%player_name% &cnot found."
+  give-self: "&2You received a Stopwatch."
+  give-other: "&2Gave a Stopwatch to &f%player_name%&2."
+  received: "&2You received a Stopwatch."
 lore:
   name: "&bStopwatch"
   text-1: "&2When underfoot through %depth% block(s):"
@@ -13,3 +18,33 @@ stopwatch:
   start: "%player_name%&2 started the stopwatch."
   stop: "%player_name%&2 stopped the stopwatch at &a%time%&2 (&6%ticks%&2 ticks)"
   broke: "&4%player_name%&c broke the stopwatch!"
+menu:
+  title: "&8Stopwatch"
+  enabled: "&aEnabled"
+  disabled: "&cDisabled"
+  info:
+    start-title: "&bStart Block(s)"
+    finish-title: "&aFinish Block(s)"
+    depth: "&7Check depth: &f%depth% block(s) below floor"
+    depth-direct: "&7Check depth: &fStanding directly on block"
+    break-destroy: "&7On unequip/drop: &cDestroys stopwatch"
+    break-reset: "&7On unequip/drop: &eResets timer (keeps item)"
+  sound:
+    title: "&eTicking Sound"
+    status: "&7Status: %status%"
+    volume: "&7Volume: &f%volume%%"
+    hint-toggle: "&8Left-click: toggle on/off"
+    hint-volume: "&8Right-click: change volume"
+  actionbar:
+    title: "&aActionBar Timer"
+    status: "&7Status: %status%"
+    hint: "&8Click: toggle on/off"
+  format:
+    title: "&bTime Format"
+    current: "&7Format: &f%format%"
+    preview: "&7Preview: %preview%"
+    hint: "&8Click: switch format"
+  color:
+    title: "&6Timer Color"
+    current: "&7Color: %color%"
+    hint: "&8Click: switch color"

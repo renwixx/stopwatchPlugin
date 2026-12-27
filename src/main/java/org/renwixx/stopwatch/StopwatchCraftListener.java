@@ -41,7 +41,7 @@ public class StopwatchCraftListener implements Listener {
 	@EventHandler
 	public void onPlayerJoin(PlayerJoinEvent event) {
 		Player player = event.getPlayer();
-		if (!player.hasDiscoveredRecipe(recipeKey))
+		if (config.recipeEnabled() && player.hasPermission("stopwatch.craft") && !player.hasDiscoveredRecipe(recipeKey))
 			player.discoverRecipe(recipeKey);
 
 		stopwatchItem.refreshInventory(player.getInventory(), localeManager, config, modelKey);
@@ -68,6 +68,11 @@ public class StopwatchCraftListener implements Listener {
 		ItemStack result = event.getRecipe().getResult();
 		if (!stopwatchItem.isStopwatch(result))
 			return;
+
+		if (!config.recipeEnabled() || !event.getView().getPlayer().hasPermission("stopwatch.craft")) {
+			event.getInventory().setResult(null);
+			return;
+		}
 
 		stopwatchItem.assignUniqueId(result);
 		event.getInventory().setResult(result);
