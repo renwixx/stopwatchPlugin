@@ -196,6 +196,24 @@ class PluginConfigTest {
 	}
 
 	@Test
+	void load_legacyMaterialNames_ignoresLegacyEntriesWarnsAndFallsBackSafely() {
+		YamlConfiguration yaml = new YamlConfiguration();
+		yaml.set("blocks.start", List.of("LEGACY_DIAMOND_BLOCK"));
+		yaml.set("blocks.finish", List.of("LEGACY_GOLD_BLOCK", "IRON_BLOCK"));
+
+		PluginConfig actual = PluginConfig.load(yaml, logger);
+
+		assertThat(actual.startBlocks()).containsExactly(Material.DIAMOND_BLOCK);
+		assertThat(actual.finishBlocks()).containsExactly(Material.IRON_BLOCK);
+		verify(logger).warning(contains("Invalid block 'LEGACY_DIAMOND_BLOCK'"));
+		verify(logger).warning(contains("Invalid block 'LEGACY_GOLD_BLOCK'"));
+		for (Material block : actual.startBlocks())
+			assertThat(StopwatchItem.blockTranslation(block)).isNotNull();
+		for (Material block : actual.finishBlocks())
+			assertThat(StopwatchItem.blockTranslation(block)).isNotNull();
+	}
+
+	@Test
 	void load_partialOverlapBetweenStartAndFinish_removesOverlapFromFinishOnly() {
 		YamlConfiguration yaml = new YamlConfiguration();
 		yaml.set("blocks.start", List.of("GOLD_BLOCK", "IRON_BLOCK"));

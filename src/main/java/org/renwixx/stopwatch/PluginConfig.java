@@ -275,12 +275,13 @@ public record PluginConfig(
 		return result;
 	}
 
+	@SuppressWarnings("deprecation")
 	private static void addValidBlock(String raw, String path, Set<Material> target, Logger logger) {
 		if (raw == null || raw.isBlank())
 			return;
 
 		Material matched = Material.matchMaterial(raw.trim());
-		if (matched == null || !matched.isBlock() || matched.isAir()) {
+		if (matched == null || matched.isLegacy() || !matched.isBlock() || matched.isAir()) {
 			warn(logger, "Invalid block '" + raw + "' for '" + path + "'. Ignoring entry.");
 			return;
 		}
