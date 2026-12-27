@@ -46,6 +46,7 @@ tasks.jar {
 
 tasks.shadowJar {
 	archiveClassifier.set("")
+	relocate("net.kyori", "org.renwixx.stopwatch.libs.kyori")
 }
 
 tasks.assemble {
