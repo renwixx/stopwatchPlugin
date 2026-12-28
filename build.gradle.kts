@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "org.renwixx"
-version = findProperty("pluginVersion")?.toString() ?: "1.1"
+version = findProperty("pluginVersion")?.toString() ?: "1.2"
 
 java {
 	toolchain {
