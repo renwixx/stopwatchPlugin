@@ -74,3 +74,4 @@ fun registerRunServer(name: String, mcVersion: String, javaVersion: Int) {
 registerRunServer("runServer117", "1.17.1", 17)
 registerRunServer("runServer120", "1.20.4", 17)
 registerRunServer("runServer121", "1.21.4", 21)
+registerRunServer("runServer263", "26.3", 25)
