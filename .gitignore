@@ -24,6 +24,7 @@ out/
 *.nar
 *.ear
 *.zip
+!resourcepack/dist/*.zip
 *.tar.gz
 *.rar
 
