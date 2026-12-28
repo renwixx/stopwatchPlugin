@@ -30,8 +30,9 @@ public class StopwatchItem {
 		ACTIVE
 	}
 
-	static final int IDLE_MODEL_DATA = 1;
-	static final int ACTIVE_MODEL_DATA = 2;
+	static final int IDLE_MODEL_DATA = 741901;
+	static final int ACTIVE_MODEL_DATA = 741902;
+	private static final int LEGACY_ACTIVE_MODEL_DATA = 2;
 
 	// ItemMeta#setItemModel(NamespacedKey) was introduced in Minecraft 1.21.2+.
 	private static final Method SET_ITEM_MODEL = findSetItemModelMethod();
@@ -100,8 +101,11 @@ public class StopwatchItem {
 		if (expectedSignature.equals(currentSignature))
 			return false;
 
+		boolean active = isActiveMeta(meta, pdc);
+
 		meta.displayName(withoutDefaultItalic(localeManager.getComponent("lore.name")));
 		meta.lore(buildLore(localeManager, config));
+		meta.setCustomModelData(active ? ACTIVE_MODEL_DATA : IDLE_MODEL_DATA);
 		applyItemModel(meta, modelKey);
 		pdc.set(loreSignatureKey, PersistentDataType.STRING, expectedSignature);
 		item.setItemMeta(meta);
@@ -160,12 +164,15 @@ public class StopwatchItem {
 
 		String startNames = config.startBlocks().stream().map(Material::name).collect(Collectors.joining(","));
 		String finishNames = config.finishBlocks().stream().map(Material::name).collect(Collectors.joining(","));
+		NamespacedKey itemModel = effectiveItemModel(modelKey);
 
 		return startNames
 			+ ":" + finishNames
 			+ ":" + config.blockDepth()
 			+ ":" + config.defaultLocale()
-			+ ":" + (modelKey == null ? "" : modelKey)
+			+ ":" + (itemModel == null ? "" : itemModel)
+			+ ":" + IDLE_MODEL_DATA
+			+ ":" + ACTIVE_MODEL_DATA
 			+ ":" + Integer.toHexString(textHash);
 	}
 
@@ -181,13 +188,19 @@ public class StopwatchItem {
 		if (!pdc.has(idKey, PersistentDataType.BYTE))
 			return State.NONE;
 
+		return isActiveMeta(meta, pdc) ? State.ACTIVE : State.IDLE;
+	}
+
+	private boolean isActiveMeta(ItemMeta meta, PersistentDataContainer pdc) {
 		if (pdc.has(activeKey, PersistentDataType.BYTE))
-			return pdc.getOrDefault(activeKey, PersistentDataType.BYTE, (byte) 0) == 1 ? State.ACTIVE : State.IDLE;
+			return pdc.getOrDefault(activeKey, PersistentDataType.BYTE, (byte) 0) == 1;
 
 		// Backwards compatibility for active stopwatches crafted before activeKey existed.
-		return meta.hasCustomModelData() && meta.getCustomModelData() == ACTIVE_MODEL_DATA
-			? State.ACTIVE
-			: State.IDLE;
+		if (!meta.hasCustomModelData())
+			return false;
+
+		int cmd = meta.getCustomModelData();
+		return cmd == ACTIVE_MODEL_DATA || cmd == LEGACY_ACTIVE_MODEL_DATA;
 	}
 
 	public boolean isStopwatch(ItemStack item) {
@@ -277,18 +290,27 @@ public class StopwatchItem {
 		return resolved;
 	}
 
+	static NamespacedKey effectiveItemModel(NamespacedKey modelKey) {
+		// Default "minecraft" namespace uses vanilla clock + CustomModelData so players without the RP see a regular clock.
+		if (modelKey == null || NamespacedKey.MINECRAFT.equals(modelKey.getNamespace()))
+			return null;
+
+		return modelKey;
+	}
+
 	static void applyItemModel(ItemMeta meta, NamespacedKey modelKey) {
-		if (SET_ITEM_MODEL == null || modelKey == null)
+		if (SET_ITEM_MODEL == null)
 			return;
 
+		NamespacedKey target = effectiveItemModel(modelKey);
 		try {
-			SET_ITEM_MODEL.invoke(meta, modelKey);
+			SET_ITEM_MODEL.invoke(meta, target);
 		} catch (ReflectiveOperationException e) {
 			if (ITEM_MODEL_WARNING_LOGGED.compareAndSet(false, true)) {
 				Logger logger = Bukkit.getServer() != null
 					? Bukkit.getLogger()
 					: Logger.getLogger(StopwatchItem.class.getName());
-				logger.warning("Failed to apply item_model '" + modelKey + "': " + e.getMessage());
+				logger.warning("Failed to apply item_model '" + target + "': " + e.getMessage());
 			}
 		}
 	}

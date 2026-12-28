@@ -91,7 +91,7 @@ class StopwatchItemTest {
 
 		// Then
 		assertThat(actual.getType()).isEqualTo(Material.CLOCK);
-		verify(meta).setCustomModelData(1);
+		verify(meta).setCustomModelData(StopwatchItem.IDLE_MODEL_DATA);
 		verify(pdc).set(ID_KEY, PersistentDataType.BYTE, (byte) 1);
 		verify(pdc).set(ACTIVE_KEY, PersistentDataType.BYTE, (byte) 0);
 	}
@@ -218,7 +218,7 @@ class StopwatchItemTest {
 		ArgumentCaptor<Component> nameCaptor = ArgumentCaptor.forClass(Component.class);
 		verify(meta).displayName(nameCaptor.capture());
 		assertThat(nameCaptor.getValue().decoration(TextDecoration.ITALIC)).isEqualTo(TextDecoration.State.FALSE);
-		verify(meta).setCustomModelData(1);
+		verify(meta).setCustomModelData(StopwatchItem.IDLE_MODEL_DATA);
 		verify(pdc).set(ID_KEY, PersistentDataType.BYTE, (byte) 1);
 		verify(pdc).set(ACTIVE_KEY, PersistentDataType.BYTE, (byte) 0);
 		verify(pdc).set(LORE_SIG_KEY, PersistentDataType.STRING, expectedSignature);
@@ -320,7 +320,7 @@ class StopwatchItemTest {
 	}
 
 	@Test
-	void refreshIfOutdated_outdatedSignature_updatesDisplayNameLoreAndSignatureWithoutTouchingActiveOrModelData() {
+	void refreshIfOutdated_outdatedSignature_updatesDisplayNameLoreModelDataAndSignatureWithoutTouchingActiveOrUniqueId() {
 		// Given
 		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
 		stubLoreLocaleStrings("Stopwatch");
@@ -336,6 +336,8 @@ class StopwatchItemTest {
 		when(meta.getPersistentDataContainer()).thenReturn(pdc);
 		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
 		when(pdc.get(LORE_SIG_KEY, PersistentDataType.STRING)).thenReturn("DIAMOND_BLOCK:EMERALD_BLOCK:1:en:minecraft:stopwatch:0");
+		when(pdc.has(ACTIVE_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(pdc.getOrDefault(ACTIVE_KEY, PersistentDataType.BYTE, (byte) 0)).thenReturn((byte) 0);
 
 		// When
 		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
@@ -349,24 +351,83 @@ class StopwatchItemTest {
 		verify(meta).lore(loreCaptor.capture());
 		assertThat(PlainTextComponentSerializer.plainText().serialize(nameCaptor.getValue())).isEqualTo("Stopwatch");
 		assertThat(loreCaptor.getValue()).hasSize(5);
+		verify(meta).setCustomModelData(StopwatchItem.IDLE_MODEL_DATA);
 		verify(pdc).set(LORE_SIG_KEY, PersistentDataType.STRING, expectedSig);
 		verify(clock, times(1)).getItemMeta();
 		verify(clock).setItemMeta(meta);
-		verify(meta, never()).setCustomModelData(any());
 		verify(pdc, never()).set(eq(ACTIVE_KEY), any(), any());
 		verify(pdc, never()).set(eq(UNIQUE_ID_KEY), any(), any());
 	}
 
 	@Test
-	void loreSignature_localeTextOrDepthOrModelKeyChanged_producesDifferentSignatures() {
+	void refreshIfOutdated_activeStopwatchWithOutdatedSignature_preservesActiveModelData() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		stubLoreLocaleStrings("Stopwatch");
+		stubLoreLocaleComponents();
+
+		ItemStack clock = mock(ItemStack.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(clock.getType()).thenReturn(Material.CLOCK);
+		when(clock.hasItemMeta()).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(meta);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(pdc.get(LORE_SIG_KEY, PersistentDataType.STRING)).thenReturn("legacy-sig");
+		when(pdc.has(ACTIVE_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(pdc.getOrDefault(ACTIVE_KEY, PersistentDataType.BYTE, (byte) 0)).thenReturn((byte) 1);
+
+		// When
+		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(actual).isTrue();
+		verify(meta).setCustomModelData(StopwatchItem.ACTIVE_MODEL_DATA);
+		verify(clock).setItemMeta(meta);
+	}
+
+	@Test
+	void refreshIfOutdated_legacyActiveStopwatchWithoutActiveKey_migratesToCurrentActiveModelData() {
+		// Given
+		PluginConfig config = configWith(Material.GOLD_BLOCK, Material.IRON_BLOCK, 1);
+		stubLoreLocaleStrings("Stopwatch");
+		stubLoreLocaleComponents();
+
+		ItemStack clock = mock(ItemStack.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(clock.getType()).thenReturn(Material.CLOCK);
+		when(clock.hasItemMeta()).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(meta);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(pdc.get(LORE_SIG_KEY, PersistentDataType.STRING)).thenReturn(null);
+		when(pdc.has(ACTIVE_KEY, PersistentDataType.BYTE)).thenReturn(false);
+		when(meta.hasCustomModelData()).thenReturn(true);
+		when(meta.getCustomModelData()).thenReturn(2);
+
+		// When
+		boolean actual = stopwatchItem.refreshIfOutdated(clock, localeManager, config, MODEL_KEY);
+
+		// Then
+		assertThat(actual).isTrue();
+		verify(meta).setCustomModelData(StopwatchItem.ACTIVE_MODEL_DATA);
+		verify(clock).setItemMeta(meta);
+	}
+
+	@Test
+	void loreSignature_localeTextOrDepthOrCustomModelKeyChanged_producesDifferentSignatures() {
 		// Given
 		PluginConfig depthOne = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 1);
 		PluginConfig depthZero = configWith(Material.DIAMOND_BLOCK, Material.EMERALD_BLOCK, 0);
+		NamespacedKey customModelKey = NamespacedKey.fromString("itemsadder:stopwatch");
 		stubLoreLocaleStrings("Stopwatch");
 		when(localeManager.getString("lore.text-1-direct")).thenReturn("Direct");
 
 		String baseSig = StopwatchItem.loreSignature(localeManager, depthOne, MODEL_KEY);
 		String nullModelSig = StopwatchItem.loreSignature(localeManager, depthOne, null);
+		String customModelSig = StopwatchItem.loreSignature(localeManager, depthOne, customModelKey);
 		String depthZeroSig = StopwatchItem.loreSignature(localeManager, depthZero, MODEL_KEY);
 
 		// When
@@ -374,7 +435,8 @@ class StopwatchItemTest {
 		String renamedSig = StopwatchItem.loreSignature(localeManager, depthOne, MODEL_KEY);
 
 		// Then
-		assertThat(nullModelSig).isNotEqualTo(baseSig);
+		assertThat(nullModelSig).isEqualTo(baseSig);
+		assertThat(customModelSig).isNotEqualTo(baseSig);
 		assertThat(depthZeroSig).isNotEqualTo(baseSig);
 		assertThat(renamedSig).isNotEqualTo(baseSig);
 	}
@@ -577,6 +639,23 @@ class StopwatchItemTest {
 	}
 
 	@Test
+	void isActive_legacyItemWithoutActiveKeyAndCurrentActiveModelData_returnsTrue() {
+		ItemStack clock = mock(ItemStack.class);
+		ItemMeta meta = mock(ItemMeta.class);
+		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
+		when(clock.getType()).thenReturn(Material.CLOCK);
+		when(clock.hasItemMeta()).thenReturn(true);
+		when(clock.getItemMeta()).thenReturn(meta);
+		when(meta.getPersistentDataContainer()).thenReturn(pdc);
+		when(pdc.has(ID_KEY, PersistentDataType.BYTE)).thenReturn(true);
+		when(pdc.has(ACTIVE_KEY, PersistentDataType.BYTE)).thenReturn(false);
+		when(meta.hasCustomModelData()).thenReturn(true);
+		when(meta.getCustomModelData()).thenReturn(StopwatchItem.ACTIVE_MODEL_DATA);
+
+		assertThat(stopwatchItem.isActive(clock)).isTrue();
+	}
+
+	@Test
 	void isActive_legacyItemWithoutActiveKeyAndModelDataOne_returnsFalse() {
 		ItemStack clock = mock(ItemStack.class);
 		ItemMeta meta = mock(ItemMeta.class);
@@ -621,7 +700,7 @@ class StopwatchItemTest {
 	}
 
 	@Test
-	void setActive_true_setsActivePdcAndModelDataTwo() {
+	void setActive_true_setsActivePdcAndActiveModelData() {
 		ItemStack clock = mock(ItemStack.class);
 		ItemMeta meta = mock(ItemMeta.class);
 		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
@@ -631,12 +710,12 @@ class StopwatchItemTest {
 		stopwatchItem.setActive(clock, true);
 
 		verify(pdc).set(ACTIVE_KEY, PersistentDataType.BYTE, (byte) 1);
-		verify(meta).setCustomModelData(2);
+		verify(meta).setCustomModelData(StopwatchItem.ACTIVE_MODEL_DATA);
 		verify(clock).setItemMeta(meta);
 	}
 
 	@Test
-	void setActive_false_setsIdlePdcAndModelDataOne() {
+	void setActive_false_setsIdlePdcAndIdleModelData() {
 		ItemStack clock = mock(ItemStack.class);
 		ItemMeta meta = mock(ItemMeta.class);
 		PersistentDataContainer pdc = mock(PersistentDataContainer.class);
@@ -646,7 +725,7 @@ class StopwatchItemTest {
 		stopwatchItem.setActive(clock, false);
 
 		verify(pdc).set(ACTIVE_KEY, PersistentDataType.BYTE, (byte) 0);
-		verify(meta).setCustomModelData(1);
+		verify(meta).setCustomModelData(StopwatchItem.IDLE_MODEL_DATA);
 		verify(clock).setItemMeta(meta);
 	}
 
@@ -736,6 +815,19 @@ class StopwatchItemTest {
 		}
 
 		assertThat(containsTranslationKey(actual, "block.minecraft.diamond_block")).isTrue();
+	}
+
+	@Test
+	void effectiveItemModel_nullOrMinecraftNamespace_returnsNull() {
+		assertThat(StopwatchItem.effectiveItemModel(null)).isNull();
+		assertThat(StopwatchItem.effectiveItemModel(NamespacedKey.minecraft("stopwatch"))).isNull();
+	}
+
+	@Test
+	void effectiveItemModel_customNamespace_returnsModelKey() {
+		NamespacedKey custom = NamespacedKey.fromString("itemsadder:stopwatch");
+
+		assertThat(StopwatchItem.effectiveItemModel(custom)).isEqualTo(custom);
 	}
 
 	@Test

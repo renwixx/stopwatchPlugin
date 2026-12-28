@@ -1,19 +1,19 @@
 # Stopwatch
 
-Paper plugin for Minecraft 1.17.1-1.21.4+ that adds a craftable stopwatch for races, parkour maps, and timed runs. Ported from [Vahgard's](https://github.com/vahgard) original DataPack.
+Paper plugin for Minecraft 1.17.1-26.3+ that adds a craftable stopwatch for races, parkour maps, and timed runs. Ported from [Vahgard's](https://github.com/vahgard) original DataPack.
 
 Hold the stopwatch in your main hand, step over a start block to begin timing, and step over a finish block to log your result in chat.
 
 ## Requirements
 
-- Paper (or a Paper fork like Purpur, Pufferfish, or Leaf) 1.17.1-1.21.4+
-- Stopwatch Resource Pack (from releases at Modrinth) for custom idle/active textures and the ticking sound
+- Paper (or a Paper fork like Purpur, Pufferfish, or Leaf) 1.17.1-26.3+
+- Stopwatch Resource Pack (optional, from releases at Modrinth) for custom idle/active textures and the ticking sound. Without it, the stopwatch renders as a regular clock on all supported versions.
 
 ## Installation
 
 1. Download the plugin JAR from [Releases](https://github.com/renwixx/stopwatchPlugin/releases).
 2. Drop it into your server's `plugins/` folder.
-3. Install the resource pack on your server.
+3. Optionally install the resource pack on your server (or client) for custom textures and ticking sound.
 4. Restart the server.
 
 ## How it works
@@ -97,6 +97,7 @@ Local test servers via `run-paper`:
 ./gradlew runServer117
 ./gradlew runServer120
 ./gradlew runServer121
+./gradlew runServer263
 ```
 
 ## Credits

@@ -36,8 +36,10 @@ update-frequency-ticks: 2
 # At what radius in blocks other players should see the stopwatch action messages?
 message-distance: 32
 
-# What ResourcePack manager do you use? Paste their prefix here.
-# "minecraft:" -> "minecraft". This is default vanilla RP manager.
+# Resource pack namespace for custom sound and optional 1.21.2+ item_model.
+# Keep "minecraft" for the bundled RP (including vanilla server RP or external packs in ItemsAdder/Oraxen/Nexo):
+# players without the RP will see a regular clock instead of a missing texture.
+# Set a custom namespace (e.g. "itemsadder", "oraxen", "nexo") only if you moved stopwatch assets into that namespace.
 resource-pack-manager: "minecraft"
 
 # Default ticking sound settings (players can customize these in /stopwatch menu).
